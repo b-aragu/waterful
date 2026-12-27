@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RingTransform } from '@waterful/shared';
 import { AquaticWorld3D, type QualityTier } from './AquaticWorld3D.js';
+import { AtlasBackdrop3D, type AtlasBackdropMode, type AtlasTelemetry } from './AtlasBackdrop3D.js';
 import { ToyScene3D } from './ToyScene3D.js';
 
 export type StageMode = 'hero' | 'solo' | 'online';
@@ -64,6 +65,7 @@ export class StageRenderer {
   private envTex: THREE.Texture;
 
   readonly world: AquaticWorld3D;
+  private atlasWorld: AtlasBackdrop3D | null = null;
   readonly localToy: ToyScene3D;
   readonly opponentToy: ToyScene3D;
   private mode: StageMode = 'hero';
@@ -127,6 +129,17 @@ export class StageRenderer {
     this.envTex = this.pmrem.fromScene(createStudioAquaticEnvironment(), 0.05).texture;
 
     this.world = new AquaticWorld3D(this.tier, reducedMotion);
+    // Experimental Atlas environment selector (?env=atlas-splat | ?env=atlas-mesh)
+    try {
+      const envParam = new URLSearchParams(window.location.search).get('env');
+      if (envParam === 'atlas-splat' || envParam === 'atlas-mesh') {
+        this.atlasWorld = new AtlasBackdrop3D(envParam as AtlasBackdropMode, this.renderer);
+        (window as unknown as { __ATLAS_TELEMETRY__?: () => AtlasTelemetry }).__ATLAS_TELEMETRY__ = () =>
+          this.atlasWorld!.getTelemetry();
+      }
+    } catch {
+      this.atlasWorld = null;
+    }
     this.localToy = new ToyScene3D(localShell, true, this.tier);
     this.opponentToy = new ToyScene3D('cobalt', false, this.tier);
     this.localToy.scene.environment = this.envTex;
@@ -176,6 +189,7 @@ export class StageRenderer {
 
   setSway(nx: number, ny: number): void {
     this.world.setSway(nx, ny);
+    this.atlasWorld?.setSway(nx, ny);
     this.localToy.setSway(nx, ny);
   }
 
@@ -209,12 +223,17 @@ export class StageRenderer {
     const h = this.height;
     const aspect = w / h;
 
-    // 1. Full-screen layered miniature aquatic world backdrop
+    // 1. Full-screen backdrop (procedural AquaticWorld3D or experimental Atlas PoC)
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, w, h);
     this.renderer.clear(true, true, true);
-    this.world.update(dt, aspect, this.jetEnergy);
-    this.renderer.render(this.world.scene, this.world.camera);
+    if (this.atlasWorld) {
+      this.atlasWorld.update(dt, aspect);
+      this.renderer.render(this.atlasWorld.scene, this.atlasWorld.camera);
+    } else {
+      this.world.update(dt, aspect, this.jetEnergy);
+      this.renderer.render(this.world.scene, this.world.camera);
+    }
     this.renderer.clearDepth();
 
     // 2. Foreground 3D Waterful toy viewport(s)
@@ -303,6 +322,7 @@ export class StageRenderer {
   }
 
   dispose(): void {
+    this.atlasWorld?.dispose();
     this.world.dispose();
     this.envTex.dispose();
     this.pmrem.dispose();

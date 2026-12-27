@@ -130,6 +130,9 @@ importers:
       '@colyseus/sdk':
         specifier: ^0.18.10
         version: 0.18.10(@colyseus/core@0.18.30)(typescript@5.9.3)
+      '@sparkjsdev/spark':
+        specifier: ^2.5.0
+        version: 2.5.0(three@0.188.0)
       '@waterful/shared':
         specifier: workspace:*
         version: link:../shared
@@ -734,6 +737,11 @@ packages:
     resolution: {integrity: sha512-YYcodNoko0rmfbnCZIy5m9TXIHNy1c5AxtQBANLZqvUQCVY5EmV4rZNQes15IIk/xJg9ISV0FVie4IzdWTOe8Q==}
     cpu: [x64]
     os: [win32]
+
+  '@sparkjsdev/spark@2.5.0':
+    resolution: {integrity: sha512-7tQXSaJhwxNA1iblSUIrCaKzKfiUxLrp+nWigcIw92ftqr6JM85xzQxBhoLywQGI//PbboRIhxWC7smjLEvaOw==}
+    peerDependencies:
+      three: '>=0.180.0'
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -1889,6 +1897,10 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.71.1':
     optional: true
+
+  '@sparkjsdev/spark@2.5.0(three@0.188.0)':
+    dependencies:
+      three: 0.188.0
 
   '@standard-schema/spec@1.1.0': {}
 

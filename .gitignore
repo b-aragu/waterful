@@ -10,3 +10,5 @@ coverage/
 playwright-report/
 test-results/
 .DS_Store
+packages/client/public/experimental/atlas/*.spz
+packages/client/public/experimental/atlas/*.glb

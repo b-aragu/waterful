@@ -12,6 +12,7 @@
   "dependencies": {
     "@colyseus/schema": "^5.0.53",
     "@colyseus/sdk": "^0.18.10",
+    "@sparkjsdev/spark": "^2.5.0",
     "@waterful/shared": "workspace:*",
     "three": "^0.188.0"
   },
