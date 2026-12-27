@@ -1,0 +1,23 @@
+{
+  "name": "@waterful/client",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@colyseus/schema": "^5.0.53",
+    "@colyseus/sdk": "^0.18.10",
+    "@waterful/shared": "workspace:*",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^5.8.3",
+    "vite": "^8.0.0"
+  }
+}

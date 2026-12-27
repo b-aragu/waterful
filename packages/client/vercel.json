@@ -1,0 +1,7 @@
+{
+  "buildCommand": "pnpm --filter @waterful/shared build && pnpm --filter @waterful/client build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

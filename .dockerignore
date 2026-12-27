@@ -1,0 +1,13 @@
+.git
+node_modules
+packages/*/node_modules
+packages/*/dist
+packages/client
+e2e
+legacy
+test-results
+playwright-report
+docs
+.netlify
+.env*
+*.log

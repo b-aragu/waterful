@@ -1,0 +1,914 @@
+import './styles.css';
+import {
+  PHYSICS_PRESETS,
+  RING_COUNT,
+  ToySimulation,
+  formatTime,
+  initRapier,
+  sanitizeNickname,
+  sanitizeRoomCode,
+  type DifficultyId,
+  type PumpSide,
+} from '@waterful/shared';
+import { SoundEngine } from './audio/SoundEngine.js';
+import { OnlineController, type OnlineViewSnapshot } from './game/OnlineController.js';
+import { SoloController } from './game/SoloController.js';
+import {
+  effectiveNickname,
+  loadIdentity,
+  recordBestTime,
+  saveIdentity,
+  type PlayerIdentity,
+} from './identity.js';
+import { NetworkClient, type ConnectionStatus } from './network/NetworkClient.js';
+import { StageRenderer } from './render/StageRenderer.js';
+import { showAudioSettingsModal } from './ui/AudioSettingsModal.js';
+import { GameHudView } from './ui/GameHud.js';
+import { renderMatchLobby, renderOnlineHub } from './ui/LobbyScreen.js';
+import { renderMenuScreen } from './ui/MenuScreen.js';
+import { showPauseModal, showResultsModal } from './ui/ResultsOverlay.js';
+
+type AppScreen = 'menu' | 'solo' | 'online_hub' | 'online_lobby' | 'online_game';
+
+interface DebugApi {
+  screen: () => AppScreen;
+  fps: () => number;
+  qualityTier: () => string;
+  audioSettings: () => { muted: boolean; masterVolume: number; sfxVolume: number; ambienceVolume: number };
+  setCloseup: (enabled: boolean) => void;
+  soloDropRing: (ringIndex: number, pegIndex: 0 | 1) => void;
+  soloStep: (steps: number) => void;
+  solo: () => {
+    phase: string;
+    placedCount: number;
+    elapsedMs: number;
+    rings: Array<{ x: number; y: number; z: number; placedPeg: number }>;
+  } | null;
+  online: () => {
+    roomCode: string;
+    phase: string;
+    localPlaced: number;
+    opponentPlaced: number;
+    winnerSessionId: string;
+    winReason: string;
+    sessionId: string;
+    rttMs: number;
+    localRings: Array<{ x: number; y: number; z: number; placedPeg: number }>;
+    opponentRings: Array<{ x: number; y: number; z: number; placedPeg: number }>;
+  };
+}
+
+declare global {
+  interface Window {
+    __WATERFUL_DEBUG__?: DebugApi;
+  }
+}
+
+class WaterfulApp {
+  private identity: PlayerIdentity = loadIdentity();
+  private sound = new SoundEngine({
+    muted: this.identity.muted,
+    masterVolume: this.identity.masterVolume,
+    sfxVolume: this.identity.sfxVolume,
+    ambienceVolume: this.identity.ambienceVolume,
+  });
+  private stage: StageRenderer;
+  private uiLayer: HTMLElement;
+  private hud: GameHudView;
+  private solo: SoloController;
+  private net: NetworkClient;
+  private online: OnlineController;
+
+  private screen: AppScreen = 'menu';
+  private soloDifficulty: DifficultyId = 'classic';
+  private serverOnline: boolean | null = null;
+  private hubError = '';
+  private hubBusy = false;
+  private hubSearching = false;
+  private prefillCode = '';
+  private lobbyCopiedHint = '';
+  private shareHint = '';
+  private connStatus: ConnectionStatus = 'idle';
+  private connDetail = '';
+  private lastNoticeText = '';
+  private lastNoticeDanger = false;
+  private lastOnlineSnap: OnlineViewSnapshot | null = null;
+  private closeModal: (() => void) | null = null;
+  private closeAudioModal: (() => void) | null = null;
+  private noticeClearTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastFrameMs = performance.now();
+  private lastHeroRenderMs = 0;
+  private rafId = 0;
+  private keyHeld: [boolean, boolean] = [false, false];
+
+  constructor(canvas: HTMLCanvasElement, uiLayer: HTMLElement) {
+    this.uiLayer = uiLayer;
+    this.stage = new StageRenderer(canvas, this.identity.shellTheme, (lost) => {
+      this.showTransientNotice(
+        lost ? 'Graphics context paused — restoring...' : 'Graphics restored!',
+        lost
+      );
+    });
+    this.hud = new GameHudView(uiLayer);
+
+    this.solo = new SoloController(this.stage, this.sound, {
+      onHudUpdate: (snap, phase, countdownVal) => {
+        if (this.screen !== 'solo') return;
+        this.hud.update({
+          mode: 'solo',
+          targetRings: RING_COUNT,
+          local: {
+            nickname: effectiveNickname(this.identity),
+            avatarSeed: this.identity.avatarSeed,
+            placedCount: snap.placedCount,
+            connected: true,
+          },
+          elapsedMs: snap.elapsedMs,
+          countdownVal: phase === 'countdown' ? countdownVal : 0,
+        });
+      },
+      onFinished: (elapsedMs, diff) => {
+        const isBest = recordBestTime(this.identity, diff, elapsedMs);
+        this.clearModal();
+        this.closeModal = showResultsModal(this.uiLayer, {
+          mode: 'solo',
+          title: isBest ? 'New Best Time!' : 'All Rings Home!',
+          subtitle: `${PHYSICS_PRESETS[diff].label} Solo • Best: ${formatTime(this.identity.bestTimes[diff] ?? elapsedMs)}`,
+          localName: effectiveNickname(this.identity),
+          localPlaced: RING_COUNT,
+          localTimeMs: elapsedMs,
+          targetRings: RING_COUNT,
+          isWinner: true,
+          matchDurationMs: elapsedMs,
+          primaryLabel: 'Play Again',
+          exitLabel: 'Menu',
+          onPrimary: () => {
+            this.clearModal();
+            this.startSolo(diff);
+          },
+          onExit: () => {
+            this.clearModal();
+            this.goMenu();
+          },
+        });
+      },
+    });
+
+    this.net = new NetworkClient({
+      onStateChange: (state) => {
+        const view = this.online.handleState(state);
+        this.lastOnlineSnap = view;
+        this.handleOnlineView(view);
+      },
+      onConnectionStatus: (status, detail) => {
+        this.connStatus = status;
+        this.connDetail = detail || '';
+        this.refreshNoticeBanner();
+      },
+      onRingPlaced: (evt) => this.online.handleRingPlaced(evt),
+      onCollision: (evt) => {
+        if (evt.sessionId === this.net.getSessionId()) {
+          this.sound.playRingClink(evt.intensity);
+        }
+      },
+      onNotice: (evt) => {
+        this.showTransientNotice(evt.message, evt.kind === 'warning' || evt.kind === 'error');
+      },
+      onPing: (rttMs) => {
+        if (this.screen === 'online_game') {
+          this.hud.update({ targetRings: this.lastOnlineSnap?.targetRings ?? RING_COUNT, rttMs });
+        }
+      },
+      onLeaveFinal: () => {
+        if (this.screen === 'online_lobby' || this.screen === 'online_game') {
+          this.clearModal();
+          this.hubSearching = false;
+          this.hubError = 'Disconnected from match room.';
+          this.goOnlineHub();
+        }
+      },
+    });
+
+    this.online = new OnlineController(this.net, this.stage, this.sound);
+
+    this.seedHeroPreviewRings();
+    this.bindGlobalEvents();
+    this.installDebugApi();
+    this.lastFrameMs = performance.now();
+    this.rafId = requestAnimationFrame((ms) => this.loop(ms));
+  }
+
+  private seedHeroPreviewRings(): void {
+    const poses = ToySimulation.INITIAL_RING_POSES.map((p, i) => ({
+      x: i === 2 ? -1.15 : i === 3 ? 1.15 : p.x,
+      y: i === 2 ? 1.18 : i === 3 ? 1.18 : p.y + 0.35 + Math.sin(i) * 0.45,
+      z: p.z,
+      qx: i === 2 || i === 3 ? 0 : Math.sin(i * 0.4) * 0.22,
+      qy: 0,
+      qz: i === 2 || i === 3 ? 0 : Math.cos(i * 0.3) * 0.16,
+      qw: 0.96,
+      placedPeg: i === 2 ? 0 : i === 3 ? 1 : -1,
+    }));
+    this.stage.syncLocal(poses, 0.28, 0.15);
+  }
+
+  async boot(): Promise<void> {
+    const match = window.location.pathname.match(/^\/play\/([A-Za-z0-9]+)/i);
+    if (match) {
+      const code = sanitizeRoomCode(match[1]);
+      if (code) {
+        this.prefillCode = code;
+        this.goOnlineHub();
+        if (this.identity.nickname.trim().length > 0) {
+          void this.handleJoinCode(code);
+        }
+        return;
+      }
+    }
+
+    const savedCode = this.net.getSavedReconnectCode();
+    if (savedCode) {
+      const room = await this.net.tryReconnectFromSession();
+      if (room) {
+        window.history.replaceState({}, '', `/play/${room.roomId}`);
+        return;
+      }
+    }
+
+    this.goMenu();
+  }
+
+  private openAudioSettings(): void {
+    this.sound.unlock();
+    this.closeAudioSettings();
+    this.closeAudioModal = showAudioSettingsModal(this.uiLayer, {
+      settings: this.sound.getSettings(),
+      onChange: (next) => {
+        if (next.muted !== undefined) {
+          this.sound.setMuted(next.muted);
+          this.identity.muted = next.muted;
+        }
+        if (next.masterVolume !== undefined) {
+          this.sound.setMasterVolume(next.masterVolume);
+          this.identity.masterVolume = next.masterVolume;
+        }
+        if (next.sfxVolume !== undefined) {
+          this.sound.setSfxVolume(next.sfxVolume);
+          this.identity.sfxVolume = next.sfxVolume;
+        }
+        if (next.ambienceVolume !== undefined) {
+          this.sound.setAmbienceVolume(next.ambienceVolume);
+          this.identity.ambienceVolume = next.ambienceVolume;
+        }
+        saveIdentity(this.identity);
+        if (this.screen === 'solo' || this.screen === 'online_game') {
+          this.hud.update({ targetRings: this.lastOnlineSnap?.targetRings ?? RING_COUNT, muted: this.sound.isMuted() });
+        }
+      },
+      onClose: () => {
+        this.closeAudioSettings();
+        if (this.screen === 'menu') this.renderMenu();
+      },
+    });
+  }
+
+  private closeAudioSettings(): void {
+    if (this.closeAudioModal) {
+      this.closeAudioModal();
+      this.closeAudioModal = null;
+    }
+  }
+
+  private clearModal(): void {
+    if (this.closeModal) {
+      this.closeModal();
+      this.closeModal = null;
+    }
+  }
+
+  private updateUrl(path: string): void {
+    if (window.location.pathname !== path) {
+      window.history.replaceState({}, '', path);
+    }
+  }
+
+  private goMenu(): void {
+    this.clearModal();
+    this.closeAudioSettings();
+    this.solo.dispose();
+    this.hud.unmount();
+    this.screen = 'menu';
+    this.hubError = '';
+    this.hubSearching = false;
+    this.updateUrl('/');
+    this.stage.setMode('hero');
+    this.stage.localToy.stopVictoryCelebration();
+    this.stage.setLocalShell(this.identity.shellTheme);
+    this.seedHeroPreviewRings();
+    this.renderMenu();
+  }
+
+  private renderMenu(): void {
+    renderMenuScreen(
+      this.uiLayer,
+      this.identity,
+      this.soloDifficulty,
+      this.sound.isMuted(),
+      (d) => {
+        this.soloDifficulty = d;
+        this.renderMenu();
+      },
+      {
+        onPlaySolo: (d) => {
+          this.sound.unlock();
+          this.startSolo(d);
+        },
+        onOpenOnline: () => {
+          this.sound.unlock();
+          this.goOnlineHub();
+        },
+        onNicknameChange: (raw) => {
+          this.identity.nickname = sanitizeNickname(raw, '');
+          saveIdentity(this.identity);
+        },
+        onShellChange: (themeId) => {
+          this.identity.shellTheme = themeId;
+          saveIdentity(this.identity);
+          this.stage.setLocalShell(themeId);
+        },
+        onToggleMute: () => {
+          this.toggleMute();
+          this.renderMenu();
+        },
+        onOpenAudioSettings: () => this.openAudioSettings(),
+      }
+    );
+  }
+
+  private startSolo(difficulty: DifficultyId): void {
+    this.clearModal();
+    this.closeAudioSettings();
+    this.soloDifficulty = difficulty;
+    this.screen = 'solo';
+    this.updateUrl('/');
+    this.stage.setMode('solo');
+    this.stage.setLocalShell(this.identity.shellTheme);
+
+    this.hud.mount({
+      mode: 'solo',
+      local: {
+        nickname: effectiveNickname(this.identity),
+        avatarSeed: this.identity.avatarSeed,
+        placedCount: 0,
+        connected: true,
+      },
+      opponent: null,
+      targetRings: RING_COUNT,
+      elapsedMs: 0,
+      rttMs: 0,
+      muted: this.sound.isMuted(),
+      noticeText: '',
+      noticeDanger: false,
+      countdownVal: 3,
+      onPump: (side, on) => {
+        this.sound.unlock();
+        this.solo.setPump(side, on);
+      },
+      onToggleMute: () => {
+        this.toggleMute();
+        this.hud.update({ targetRings: RING_COUNT, muted: this.sound.isMuted() });
+      },
+      onOpenAudioSettings: () => this.openAudioSettings(),
+      onPauseOrForfeit: () => {
+        if (this.solo.getPhase() === 'paused' || this.solo.getPhase() === 'finished') return;
+        this.solo.pause();
+        this.clearModal();
+        this.closeModal = showPauseModal(
+          this.uiLayer,
+          () => {
+            this.clearModal();
+            this.solo.resume();
+          },
+          () => {
+            this.clearModal();
+            this.startSolo(this.soloDifficulty);
+          },
+          () => {
+            this.clearModal();
+            this.goMenu();
+          }
+        );
+      },
+      onHome: () => this.goMenu(),
+    });
+
+    this.solo.start(difficulty);
+  }
+
+  private goOnlineHub(): void {
+    this.clearModal();
+    this.closeAudioSettings();
+    this.solo.dispose();
+    this.hud.unmount();
+    this.screen = 'online_hub';
+    this.stage.setMode('hero');
+    this.renderHub();
+    void this.net.checkServerHealth().then((ok) => {
+      this.serverOnline = ok;
+      const badge = this.uiLayer.querySelector('#hub-server-status');
+      if (badge && this.screen === 'online_hub') {
+        const dotClass = ok ? 'status-dot' : 'status-dot offline';
+        badge.innerHTML = `<span class="${dotClass}"></span>${ok ? 'Server online' : 'Server unreachable'}`;
+      }
+    });
+  }
+
+  private renderHub(): void {
+    renderOnlineHub(this.uiLayer, {
+      identity: this.identity,
+      serverOnline: this.serverOnline,
+      searching: this.hubSearching,
+      error: this.hubError,
+      prefillCode: this.prefillCode,
+      busy: this.hubBusy,
+      onNicknameChange: (raw) => {
+        this.identity.nickname = sanitizeNickname(raw, '');
+        saveIdentity(this.identity);
+      },
+      onCodeChange: (code) => {
+        this.prefillCode = code;
+      },
+      onCreatePrivate: () => void this.handleCreatePrivate(),
+      onJoinCode: (code) => void this.handleJoinCode(code),
+      onQuickMatch: () => void this.handleQuickMatch(),
+      onCancelSearch: () => void this.handleCancelSearch(),
+      onBack: () => {
+        void this.net.leave();
+        this.goMenu();
+      },
+    });
+  }
+
+  private joinOptions() {
+    return {
+      playerId: this.identity.playerId,
+      nickname: effectiveNickname(this.identity),
+      avatarSeed: this.identity.avatarSeed,
+      shellTheme: this.identity.shellTheme,
+    };
+  }
+
+  private async handleCreatePrivate(): Promise<void> {
+    this.sound.unlock();
+    this.hubError = '';
+    this.hubBusy = true;
+    this.renderHub();
+    try {
+      this.online.reset();
+      const room = await this.net.createPrivateMatch(this.joinOptions());
+      this.updateUrl(`/play/${room.roomId}`);
+      this.screen = 'online_lobby';
+    } catch (err) {
+      this.hubError = err instanceof Error ? err.message : 'Could not create match.';
+    } finally {
+      this.hubBusy = false;
+      if (this.screen === 'online_hub') this.renderHub();
+    }
+  }
+
+  private async handleJoinCode(rawCode: string): Promise<void> {
+    this.sound.unlock();
+    const code = sanitizeRoomCode(rawCode);
+    this.prefillCode = rawCode.toUpperCase().slice(0, 6);
+    if (!code) {
+      this.hubError = 'Enter a valid 6-character room code.';
+      this.renderHub();
+      return;
+    }
+    this.hubError = '';
+    this.hubBusy = true;
+    this.renderHub();
+    try {
+      this.online.reset();
+      const room = await this.net.joinByCode(code, this.joinOptions());
+      this.updateUrl(`/play/${room.roomId}`);
+      this.screen = 'online_lobby';
+    } catch (err) {
+      this.hubError = err instanceof Error ? err.message : 'Could not join room.';
+    } finally {
+      this.hubBusy = false;
+      if (this.screen === 'online_hub') this.renderHub();
+    }
+  }
+
+  private async handleQuickMatch(): Promise<void> {
+    this.sound.unlock();
+    this.hubError = '';
+    this.hubSearching = true;
+    this.renderHub();
+    try {
+      this.online.reset();
+      const room = await this.net.quickMatch(this.joinOptions());
+      this.updateUrl(`/play/${room.roomId}`);
+      this.screen = 'online_lobby';
+      this.hubSearching = false;
+    } catch (err) {
+      this.hubSearching = false;
+      this.hubError = err instanceof Error ? err.message : 'Could not reach matchmaking server.';
+      this.renderHub();
+    }
+  }
+
+  private async handleCancelSearch(): Promise<void> {
+    this.hubSearching = false;
+    await this.net.leave();
+    this.renderHub();
+  }
+
+  private handleOnlineView(view: OnlineViewSnapshot): void {
+    if (view.phase === 'waiting' || view.phase === 'lobby') {
+      this.clearModal();
+      this.hud.unmount();
+      this.screen = 'online_lobby';
+      this.stage.setMode('hero');
+      this.renderLobby(view);
+      return;
+    }
+
+    if (this.screen !== 'online_game') {
+      this.screen = 'online_game';
+      this.stage.setMode('online');
+      this.hud.mount({
+        mode: 'online',
+        local: {
+          nickname: view.local?.nickname ?? effectiveNickname(this.identity),
+          avatarSeed: view.local?.avatarSeed ?? this.identity.avatarSeed,
+          placedCount: view.local?.placedCount ?? 0,
+          connected: view.local?.connected ?? true,
+        },
+        opponent: view.opponent
+          ? {
+              nickname: view.opponent.nickname,
+              avatarSeed: view.opponent.avatarSeed,
+              placedCount: view.opponent.placedCount,
+              connected: view.opponent.connected,
+            }
+          : null,
+        targetRings: view.targetRings,
+        elapsedMs: view.elapsedMs,
+        rttMs: this.net.getRttMs(),
+        muted: this.sound.isMuted(),
+        noticeText: '',
+        noticeDanger: false,
+        countdownVal: view.phase === 'countdown' ? view.countdownValue : 0,
+        onPump: (side, on) => {
+          this.sound.unlock();
+          this.online.setPump(side, on);
+        },
+        onToggleMute: () => {
+          this.toggleMute();
+          this.hud.update({ targetRings: view.targetRings, muted: this.sound.isMuted() });
+        },
+        onOpenAudioSettings: () => this.openAudioSettings(),
+        onPauseOrForfeit: () => {
+          if (view.phase === 'finished') return;
+          this.net.forfeit();
+        },
+        onHome: () => {
+          void this.net.leave();
+          this.goMenu();
+        },
+      });
+    }
+
+    this.hud.update({
+      mode: 'online',
+      targetRings: view.targetRings,
+      local: view.local
+        ? {
+            nickname: view.local.nickname,
+            avatarSeed: view.local.avatarSeed,
+            placedCount: view.local.placedCount,
+            connected: view.local.connected,
+          }
+        : undefined,
+      opponent: view.opponent
+        ? {
+            nickname: view.opponent.nickname,
+            avatarSeed: view.opponent.avatarSeed,
+            placedCount: view.opponent.placedCount,
+            connected: view.opponent.connected,
+          }
+        : undefined,
+      elapsedMs: view.elapsedMs,
+      rttMs: this.net.getRttMs(),
+      countdownVal: view.phase === 'countdown' ? view.countdownValue : 0,
+    });
+    this.refreshNoticeBanner();
+
+    if (view.phase === 'finished') {
+      this.renderOnlineResults(view);
+    } else {
+      this.clearModal();
+    }
+  }
+
+  private renderLobby(view: OnlineViewSnapshot): void {
+    renderMatchLobby(this.uiLayer, {
+      snap: view,
+      mySessionId: this.net.getSessionId(),
+      copiedHint: this.lobbyCopiedHint,
+      onToggleReady: () => {
+        this.sound.unlock();
+        this.net.setReady(!view.local?.ready);
+      },
+      onCopyCode: () => {
+        void this.copyText(view.roomCode, 'Room code copied!');
+      },
+      onCopyLink: () => {
+        void this.copyText(`${window.location.origin}/play/${view.roomCode}`, 'Invite link copied!');
+      },
+      onLeave: () => {
+        void this.net.leave();
+        this.goOnlineHub();
+      },
+    });
+  }
+
+  private renderOnlineResults(view: OnlineViewSnapshot): void {
+    const mySid = this.net.getSessionId();
+    const isDraw = view.winReason === 'draw';
+    const isWinner = !isDraw && view.winnerSessionId === mySid;
+
+    const title = isDraw ? "It's a Draw!" : isWinner ? 'Victory!' : 'Defeat';
+    const reasonMap: Record<string, string> = {
+      completed: isWinner ? 'You landed all rings first!' : `${view.opponent?.nickname ?? 'Opponent'} finished first.`,
+      forfeit: isWinner ? 'Your opponent forfeited.' : 'You forfeited the match.',
+      disconnect: isWinner ? 'Your opponent disconnected.' : 'Connection lost.',
+      draw: 'Exact same finish tick!',
+    };
+    const subtitle = reasonMap[view.winReason] || 'Match complete.';
+
+    const iRequested = Boolean(view.local?.rematchRequested);
+    const oppRequested = Boolean(view.opponent?.rematchRequested);
+    const oppConnected = Boolean(view.opponent?.connected);
+    const rematchStatusText = !oppConnected
+      ? 'Opponent left the room.'
+      : iRequested && !oppRequested
+      ? 'Waiting for opponent to accept rematch...'
+      : oppRequested && !iRequested
+      ? `${view.opponent?.nickname ?? 'Opponent'} wants a rematch!`
+      : '';
+
+    this.clearModal();
+    this.closeModal = showResultsModal(this.uiLayer, {
+      mode: 'online',
+      title,
+      subtitle,
+      localName: view.local?.nickname ?? 'You',
+      localPlaced: view.local?.placedCount ?? 0,
+      localTimeMs: view.local?.finishTimeMs ?? 0,
+      opponentName: view.opponent?.nickname ?? 'Opponent',
+      opponentPlaced: view.opponent?.placedCount ?? 0,
+      opponentTimeMs: view.opponent?.finishTimeMs ?? 0,
+      targetRings: view.targetRings,
+      isWinner,
+      isDraw,
+      matchDurationMs: view.elapsedMs,
+      rematchStatusText,
+      rematchDisabled: !oppConnected || iRequested,
+      shareHint: this.shareHint,
+      primaryLabel: iRequested ? 'Waiting...' : 'Rematch',
+      onPrimary: () => this.net.requestRematch(),
+      onShare: () => {
+        const text = `Waterful Online Match (${view.roomCode})\n${view.local?.nickname ?? 'Me'}: ${view.local?.placedCount ?? 0}/${view.targetRings} vs ${view.opponent?.nickname ?? 'Opponent'}: ${view.opponent?.placedCount ?? 0}/${view.targetRings}\nResult: ${title} in ${formatTime(view.elapsedMs)}`;
+        void this.copyText(text, 'Result copied to clipboard!', true);
+      },
+      exitLabel: 'Back to Lobby',
+      onExit: () => {
+        this.clearModal();
+        void this.net.leave();
+        this.goOnlineHub();
+      },
+    });
+  }
+
+  private async copyText(text: string, label: string, isShare = false): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback ignored on restricted headless clipboards
+    }
+    if (isShare) {
+      this.shareHint = label;
+      if (this.lastOnlineSnap?.phase === 'finished') this.renderOnlineResults(this.lastOnlineSnap);
+      setTimeout(() => {
+        this.shareHint = '';
+        if (this.lastOnlineSnap?.phase === 'finished') this.renderOnlineResults(this.lastOnlineSnap);
+      }, 2200);
+    } else {
+      this.lobbyCopiedHint = label;
+      if (this.lastOnlineSnap && this.screen === 'online_lobby') this.renderLobby(this.lastOnlineSnap);
+      setTimeout(() => {
+        this.lobbyCopiedHint = '';
+        if (this.lastOnlineSnap && this.screen === 'online_lobby') this.renderLobby(this.lastOnlineSnap);
+      }, 2200);
+    }
+  }
+
+  private showTransientNotice(text: string, danger = false): void {
+    this.lastNoticeText = text;
+    this.lastNoticeDanger = danger;
+    this.refreshNoticeBanner();
+    if (this.noticeClearTimer) clearTimeout(this.noticeClearTimer);
+    this.noticeClearTimer = setTimeout(() => {
+      this.lastNoticeText = '';
+      this.refreshNoticeBanner();
+    }, 3500);
+  }
+
+  private refreshNoticeBanner(): void {
+    if (this.screen !== 'online_game') return;
+    let text = this.lastNoticeText;
+    let danger = this.lastNoticeDanger;
+
+    if (this.connStatus === 'reconnecting') {
+      text = this.connDetail || 'Connection lost — reconnecting...';
+      danger = true;
+    } else if (
+      this.lastOnlineSnap?.opponent &&
+      !this.lastOnlineSnap.opponent.connected &&
+      this.lastOnlineSnap.phase === 'playing'
+    ) {
+      const remSec = Math.max(
+        0,
+        Math.ceil((this.lastOnlineSnap.opponent.disconnectedUntilMs - Date.now()) / 1000)
+      );
+      text = `Opponent disconnected — waiting (${remSec}s)...`;
+      danger = true;
+    }
+
+    this.hud.update({
+      targetRings: this.lastOnlineSnap?.targetRings ?? RING_COUNT,
+      noticeText: text,
+      noticeDanger: danger,
+    });
+  }
+
+  private toggleMute(): void {
+    const next = !this.sound.isMuted();
+    this.sound.setMuted(next);
+    this.identity.muted = next;
+    saveIdentity(this.identity);
+  }
+
+  private handlePumpInput(side: PumpSide, pressed: boolean): void {
+    if (this.screen === 'solo') {
+      this.hud.setPumpActive(side, pressed);
+      this.solo.setPump(side, pressed);
+    } else if (this.screen === 'online_game') {
+      this.hud.setPumpActive(side, pressed);
+      this.online.setPump(side, pressed);
+    }
+  }
+
+  private bindGlobalEvents(): void {
+    window.addEventListener('resize', () => {
+      this.stage.resize();
+      if (this.screen === 'online_game' && this.lastOnlineSnap) {
+        this.hud.update({ mode: 'online', targetRings: this.lastOnlineSnap.targetRings });
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      this.stage.setSway(nx, ny);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      this.sound.setHidden(document.hidden);
+    });
+
+    window.addEventListener('pointerdown', () => this.sound.unlock(), { once: false });
+
+    const mapKey = (e: KeyboardEvent): PumpSide | null => {
+      const k = e.key.toLowerCase();
+      if (k === 'a' || k === 'arrowleft') return 0;
+      if (k === 'd' || k === 'arrowright') return 1;
+      return null;
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement?.tagName === 'INPUT') return;
+      const side = mapKey(e);
+      if (side === null || e.repeat) return;
+      this.sound.unlock();
+      if (!this.keyHeld[side]) {
+        this.keyHeld[side] = true;
+        this.handlePumpInput(side, true);
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const side = mapKey(e);
+      if (side === null) return;
+      this.keyHeld[side] = false;
+      this.handlePumpInput(side, false);
+    });
+
+    window.addEventListener('blur', () => {
+      this.keyHeld = [false, false];
+      this.handlePumpInput(0, false);
+      this.handlePumpInput(1, false);
+    });
+
+    window.addEventListener('contextmenu', (e) => {
+      if ((e.target as HTMLElement)?.closest('.pump-btn')) e.preventDefault();
+    });
+  }
+
+  private installDebugApi(): void {
+    if (!import.meta.env.DEV && import.meta.env.VITE_ENABLE_QA !== 'true') {
+      return;
+    }
+    window.__WATERFUL_DEBUG__ = {
+      screen: () => this.screen,
+      fps: () => this.stage.getFps(),
+      qualityTier: () => this.stage.getQualityTier(),
+      audioSettings: () => this.sound.getSettings(),
+      setCloseup: (enabled) => {
+        this.stage.localToy.setCloseupMode(enabled);
+      },
+      soloDropRing: (ringIndex, pegIndex) => {
+        if (this.screen === 'solo') this.solo.dropRingOnPegForQa(ringIndex, pegIndex);
+      },
+      soloStep: (steps) => {
+        if (this.screen === 'solo') this.solo.stepForQa(steps);
+      },
+      solo: () => {
+        const s = this.solo.getSnapshot();
+        if (!s) return null;
+        return {
+          phase: this.solo.getPhase(),
+          placedCount: s.placedCount,
+          elapsedMs: s.elapsedMs,
+          rings: s.rings.map((r) => ({ x: r.x, y: r.y, z: r.z, placedPeg: r.placedPeg })),
+        };
+      },
+      online: () => {
+        const o = this.online.getLatestSnapshot();
+        return {
+          ...o,
+          sessionId: this.net.getSessionId(),
+          rttMs: this.net.getRttMs(),
+          localRings: o.localRings.map((r) => ({ x: r.x, y: r.y, z: r.z, placedPeg: r.placedPeg })),
+          opponentRings: o.opponentRings.map((r) => ({ x: r.x, y: r.y, z: r.z, placedPeg: r.placedPeg })),
+        };
+      },
+    };
+  }
+
+  private loop(ms: number): void {
+    const dt = Math.min(0.05, Math.max(0.001, (ms - this.lastFrameMs) / 1000));
+    this.lastFrameMs = ms;
+
+    if (!document.hidden) {
+      if (this.screen === 'solo') {
+        this.solo.update(dt, ms);
+        this.stage.render(dt);
+      } else if (this.screen === 'online_game') {
+        this.online.update(dt, ms);
+        if (this.lastOnlineSnap?.opponent && !this.lastOnlineSnap.opponent.connected) {
+          this.refreshNoticeBanner();
+        }
+        this.stage.render(dt);
+      } else {
+        const minGap = this.stage.isSoftwareRenderer() ? 220 : 0;
+        if (ms - this.lastHeroRenderMs >= minGap) {
+          this.lastHeroRenderMs = ms;
+          this.stage.render(dt);
+        }
+      }
+    }
+
+    this.rafId = requestAnimationFrame((nextMs) => this.loop(nextMs));
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    this.sound.dispose();
+    this.solo.dispose();
+    this.stage.dispose();
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  await initRapier();
+  const canvas = document.getElementById('stage-canvas') as HTMLCanvasElement;
+  const uiLayer = document.getElementById('ui-layer') as HTMLElement;
+  const app = new WaterfulApp(canvas, uiLayer);
+  await app.boot();
+}
+
+void bootstrap();

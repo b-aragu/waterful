@@ -1,0 +1,228 @@
+import { formatTime, type PumpSide } from '@waterful/shared';
+import { renderAvatarSvg } from './Avatar.js';
+import { ICONS } from './Icons.js';
+
+export interface HudPlayerInfo {
+  nickname: string;
+  avatarSeed: number;
+  placedCount: number;
+  connected: boolean;
+}
+
+export interface GameHudProps {
+  mode: 'solo' | 'online';
+  local: HudPlayerInfo;
+  opponent: HudPlayerInfo | null;
+  targetRings: number;
+  elapsedMs: number;
+  rttMs: number;
+  muted: boolean;
+  noticeText: string;
+  noticeDanger: boolean;
+  countdownVal: number;
+  onPump: (side: PumpSide, pressed: boolean) => void;
+  onToggleMute: () => void;
+  onOpenAudioSettings: () => void;
+  onPauseOrForfeit: () => void;
+  onHome: () => void;
+}
+
+function renderPips(placed: number, total: number): string {
+  return Array.from({ length: total })
+    .map((_, i) => `<span class="pip ${i < placed ? 'filled' : ''}"></span>`)
+    .join('');
+}
+
+export class GameHudView {
+  private container: HTMLElement;
+  private mounted = false;
+  private onPump: (side: PumpSide, pressed: boolean) => void = () => {};
+  private onToggleMute: () => void = () => {};
+  private onOpenAudioSettings: () => void = () => {};
+  private onPauseOrForfeit: () => void = () => {};
+  private onHome: () => void = () => {};
+  private leftBtn: HTMLButtonElement | null = null;
+  private rightBtn: HTMLButtonElement | null = null;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+  }
+
+  mount(props: GameHudProps): void {
+    this.onPump = props.onPump;
+    this.onToggleMute = props.onToggleMute;
+    this.onOpenAudioSettings = props.onOpenAudioSettings;
+    this.onPauseOrForfeit = props.onPauseOrForfeit;
+    this.onHome = props.onHome;
+
+    const isLandscape = window.innerWidth / Math.max(1, window.innerHeight) >= 1.15;
+    this.container.innerHTML = `
+      <div class="game-hud ${props.mode === 'online' && isLandscape ? 'online-landscape' : ''}" id="game-hud-root">
+        <div>
+          <div class="hud-top">
+            <div class="hud-player" id="hud-local">
+              <div id="hud-local-av">${renderAvatarSvg(props.local.avatarSeed, 30)}</div>
+              <div class="hud-player-info">
+                <div class="hud-player-name" id="hud-local-name">${escapeHtml(props.local.nickname)}</div>
+                <div class="ring-pips" id="hud-local-pips">${renderPips(props.local.placedCount, props.targetRings)}</div>
+              </div>
+            </div>
+
+            <div class="hud-center">
+              <span class="hud-timer" id="hud-timer">${formatTime(props.elapsedMs)}</span>
+              ${props.mode === 'online' ? `<span class="ping-badge" id="hud-ping">${props.rttMs ? props.rttMs + 'ms' : 'LIVE'}</span>` : ''}
+            </div>
+
+            <div class="hud-actions">
+              ${
+                props.opponent
+                  ? `
+                  <div class="hud-player" id="hud-opp">
+                    <div id="hud-opp-av">${renderAvatarSvg(props.opponent.avatarSeed, 30)}</div>
+                    <div class="hud-player-info">
+                      <div class="hud-player-name" id="hud-opp-name">${escapeHtml(props.opponent.nickname)}</div>
+                      <div class="ring-pips" id="hud-opp-pips">${renderPips(props.opponent.placedCount, props.targetRings)}</div>
+                    </div>
+                  </div>
+                `
+                  : ''
+              }
+              <button class="btn btn-ghost btn-sm btn-icon" id="hud-audio-settings" title="Audio settings" aria-label="Audio settings">${ICONS.sliders}</button>
+              <button class="btn btn-ghost btn-sm btn-icon" id="hud-mute" aria-label="Toggle sound">${props.muted ? ICONS.soundOff : ICONS.soundOn}</button>
+              <button class="btn btn-ghost btn-sm" id="hud-action">
+                ${props.mode === 'solo' ? `${ICONS.pause} Pause` : `${ICONS.flag} Forfeit`}
+              </button>
+              ${props.mode === 'solo' ? `<button class="btn btn-ghost btn-sm" id="hud-home">Menu</button>` : ''}
+            </div>
+          </div>
+
+          <div class="notice-strip ${props.noticeDanger ? 'danger' : ''} ${props.noticeText ? '' : 'hide'}" id="hud-notice">
+            ${escapeHtml(props.noticeText)}
+          </div>
+        </div>
+
+        ${props.mode === 'online' ? `<div class="pip-label" id="pip-label">Opponent</div>` : ''}
+
+        <div class="pump-bar">
+          <button class="pump-btn interactive" id="pump-left" aria-label="Left water pump">
+            <span>LEFT</span>
+            <span class="key-cap">A / ←</span>
+          </button>
+          <button class="pump-btn interactive" id="pump-right" aria-label="Right water pump">
+            <span>RIGHT</span>
+            <span class="key-cap">D / →</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="countdown-overlay ${props.countdownVal > 0 ? '' : 'hide'}" id="hud-countdown">
+        <div class="countdown-num" id="hud-countdown-num">${props.countdownVal > 0 ? props.countdownVal : ''}</div>
+      </div>
+    `;
+
+    this.leftBtn = this.container.querySelector('#pump-left');
+    this.rightBtn = this.container.querySelector('#pump-right');
+
+    this.bindPumpButton(this.leftBtn, 0);
+    this.bindPumpButton(this.rightBtn, 1);
+
+    this.container.querySelector('#hud-audio-settings')?.addEventListener('click', () => this.onOpenAudioSettings());
+    this.container.querySelector('#hud-mute')?.addEventListener('click', () => this.onToggleMute());
+    this.container.querySelector('#hud-action')?.addEventListener('click', () => this.onPauseOrForfeit());
+    this.container.querySelector('#hud-home')?.addEventListener('click', () => this.onHome());
+    this.mounted = true;
+  }
+
+  private bindPumpButton(btn: HTMLButtonElement | null, side: PumpSide): void {
+    if (!btn) return;
+    const set = (on: boolean) => {
+      btn.classList.toggle('active', on);
+      this.onPump(side, on);
+    };
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      btn.setPointerCapture(e.pointerId);
+      set(true);
+    });
+    btn.addEventListener('pointerup', () => set(false));
+    btn.addEventListener('pointercancel', () => set(false));
+    btn.addEventListener('lostpointercapture', () => set(false));
+  }
+
+  setPumpActive(side: PumpSide, active: boolean): void {
+    const btn = side === 0 ? this.leftBtn : this.rightBtn;
+    btn?.classList.toggle('active', active);
+  }
+
+  update(props: Partial<GameHudProps> & { targetRings: number }): void {
+    if (!this.mounted) return;
+    const root = this.container.querySelector('#game-hud-root');
+    if (root && props.mode === 'online') {
+      const isLandscape = window.innerWidth / Math.max(1, window.innerHeight) >= 1.15;
+      root.classList.toggle('online-landscape', isLandscape);
+    }
+
+    if (props.local) {
+      const nameEl = this.container.querySelector('#hud-local-name');
+      const pipsEl = this.container.querySelector('#hud-local-pips');
+      if (nameEl) nameEl.textContent = props.local.nickname;
+      if (pipsEl) pipsEl.innerHTML = renderPips(props.local.placedCount, props.targetRings);
+    }
+
+    if (props.opponent) {
+      const nameEl = this.container.querySelector('#hud-opp-name');
+      const pipsEl = this.container.querySelector('#hud-opp-pips');
+      if (nameEl) nameEl.textContent = props.opponent.nickname;
+      if (pipsEl) pipsEl.innerHTML = renderPips(props.opponent.placedCount, props.targetRings);
+    }
+
+    if (props.elapsedMs !== undefined) {
+      const tEl = this.container.querySelector('#hud-timer');
+      if (tEl) tEl.textContent = formatTime(props.elapsedMs);
+    }
+
+    if (props.rttMs !== undefined) {
+      const pEl = this.container.querySelector('#hud-ping');
+      if (pEl) pEl.textContent = props.rttMs > 0 ? `${props.rttMs}ms` : 'LIVE';
+    }
+
+    if (props.muted !== undefined) {
+      const mEl = this.container.querySelector('#hud-mute');
+      if (mEl) mEl.innerHTML = props.muted ? ICONS.soundOff : ICONS.soundOn;
+    }
+
+    if (props.noticeText !== undefined) {
+      const nEl = this.container.querySelector('#hud-notice');
+      if (nEl) {
+        nEl.textContent = props.noticeText;
+        nEl.classList.toggle('hide', !props.noticeText);
+        nEl.classList.toggle('danger', Boolean(props.noticeDanger));
+      }
+    }
+
+    if (props.countdownVal !== undefined) {
+      const cd = this.container.querySelector('#hud-countdown');
+      const num = this.container.querySelector('#hud-countdown-num');
+      if (cd && num) {
+        const show = props.countdownVal > 0;
+        cd.classList.toggle('hide', !show);
+        if (show && num.textContent !== String(props.countdownVal)) {
+          num.textContent = String(props.countdownVal);
+          num.classList.remove('countdown-num');
+          void (num as HTMLElement).offsetWidth;
+          num.classList.add('countdown-num');
+        }
+      }
+    }
+  }
+
+  unmount(): void {
+    this.mounted = false;
+    this.leftBtn = null;
+    this.rightBtn = null;
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}

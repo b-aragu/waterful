@@ -1,0 +1,27 @@
+{
+  "name": "waterful",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Project Waterful — Production 3D Online Multiplayer Water Ring Toss Arcade Game",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n server,client -c cyan,magenta \"pnpm --filter @waterful/server dev\" \"pnpm --filter @waterful/client dev\"",
+    "dev:server": "pnpm --filter @waterful/server dev",
+    "dev:client": "pnpm --filter @waterful/client dev",
+    "build": "pnpm --filter @waterful/shared build && pnpm --filter @waterful/server build && pnpm --filter @waterful/client build",
+    "typecheck": "pnpm --filter @waterful/shared typecheck && pnpm --filter @waterful/server typecheck && pnpm --filter @waterful/client typecheck",
+    "test": "pnpm --filter @waterful/shared test && pnpm --filter @waterful/server test",
+    "test:e2e": "playwright test",
+    "start:server": "pnpm --filter @waterful/server start"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

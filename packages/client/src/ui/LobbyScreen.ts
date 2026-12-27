@@ -1,0 +1,225 @@
+import { effectiveNickname, type PlayerIdentity } from '../identity.js';
+import type { OnlineViewSnapshot } from '../game/OnlineController.js';
+import { renderAvatarSvg } from './Avatar.js';
+import { ICONS } from './Icons.js';
+
+export interface OnlineHubProps {
+  identity: PlayerIdentity;
+  serverOnline: boolean | null;
+  searching: boolean;
+  error: string;
+  prefillCode: string;
+  busy: boolean;
+  onNicknameChange: (name: string) => void;
+  onCodeChange?: (code: string) => void;
+  onCreatePrivate: () => void;
+  onJoinCode: (code: string) => void;
+  onQuickMatch: () => void;
+  onCancelSearch: () => void;
+  onBack: () => void;
+}
+
+export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): void {
+  const statusLabel =
+    props.serverOnline === null
+      ? 'Checking server...'
+      : props.serverOnline
+      ? 'Server online'
+      : 'Server unreachable';
+  const dotClass =
+    props.serverOnline === null ? 'status-dot warn' : props.serverOnline ? 'status-dot' : 'status-dot offline';
+
+  container.innerHTML = `
+    <div class="center-screen">
+      <div class="card panel-card interactive">
+        <div class="panel-header">
+          <h2>Online Battle</h2>
+          <span class="badge-pill" id="hub-server-status"><span class="${dotClass}"></span>${statusLabel}</span>
+        </div>
+
+        <div class="profile-row">
+          ${renderAvatarSvg(props.identity.avatarSeed, 40)}
+          <input
+            type="text"
+            id="hub-nickname"
+            maxlength="18"
+            placeholder="Enter nickname"
+            value="${escapeHtml(props.identity.nickname || '')}"
+            aria-label="Nickname"
+          />
+        </div>
+
+        ${props.error ? `<div class="error-banner" role="alert">${escapeHtml(props.error)}</div>` : ''}
+
+        ${
+          props.searching
+            ? `
+            <div class="searching-box">
+              <div style="display:flex;align-items:center;gap:12px;">
+                <div class="spinner"></div>
+                <div>
+                  <div style="font-weight:800;">Finding an opponent...</div>
+                  <div style="font-size:12px;color:var(--ink-muted);">Real players only — no bots</div>
+                </div>
+              </div>
+              <button class="btn btn-danger btn-sm" id="btn-cancel-search">Cancel</button>
+            </div>
+          `
+            : `
+            <button class="btn btn-primary btn-lg" id="btn-quick-match" ${props.busy ? 'disabled' : ''}>
+              ${ICONS.bolt} Quick Match
+            </button>
+            <button class="btn btn-secondary btn-lg" id="btn-create-private" ${props.busy ? 'disabled' : ''}>
+              ${ICONS.lock} Create Private Match
+            </button>
+          `
+        }
+
+        <div class="divider">or join with code</div>
+
+        <form id="join-form" class="join-row">
+          <input
+            type="text"
+            id="input-room-code"
+            maxlength="6"
+            placeholder="ABC123"
+            value="${escapeHtml(props.prefillCode)}"
+            autocomplete="off"
+            aria-label="Room code"
+          />
+          <button type="submit" class="btn btn-success" id="btn-join-code" ${props.busy ? 'disabled' : ''}>
+            Join
+          </button>
+        </form>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <button class="btn btn-ghost btn-sm" id="btn-hub-back">${ICONS.back} Back</button>
+          <span style="font-size:12px;color:var(--ink-muted);">Playing as <b>${escapeHtml(effectiveNickname(props.identity))}</b></span>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const nickInput = container.querySelector<HTMLInputElement>('#hub-nickname');
+  nickInput?.addEventListener('input', () => props.onNicknameChange(nickInput.value));
+
+  const codeInput = container.querySelector<HTMLInputElement>('#input-room-code');
+  codeInput?.addEventListener('input', () => {
+    codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    props.onCodeChange?.(codeInput.value);
+  });
+
+  container.querySelector('#btn-quick-match')?.addEventListener('click', props.onQuickMatch);
+  container.querySelector('#btn-create-private')?.addEventListener('click', props.onCreatePrivate);
+  container.querySelector('#btn-cancel-search')?.addEventListener('click', props.onCancelSearch);
+  container.querySelector('#btn-hub-back')?.addEventListener('click', props.onBack);
+
+  container.querySelector('#join-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    props.onJoinCode(codeInput?.value || '');
+  });
+}
+
+export interface LobbyProps {
+  snap: OnlineViewSnapshot;
+  mySessionId: string;
+  onToggleReady: () => void;
+  onCopyCode: () => void;
+  onCopyLink: () => void;
+  onLeave: () => void;
+  copiedHint: string;
+}
+
+export function renderMatchLobby(container: HTMLElement, props: LobbyProps): void {
+  const { snap } = props;
+  const me = snap.local;
+  const opp = snap.opponent;
+  const inviteUrl = `${window.location.origin}/play/${snap.roomCode}`;
+  const isWaiting = snap.phase === 'waiting' || !opp;
+  const canReady = !isWaiting && Boolean(opp?.connected);
+
+  container.innerHTML = `
+    <div class="center-screen">
+      <div class="card panel-card interactive">
+        <div class="panel-header">
+          <h2>${isWaiting ? 'Waiting for Opponent' : 'Match Lobby'}</h2>
+          <span class="badge-pill">${snap.roomCode ? `Code ${escapeHtml(snap.roomCode)}` : 'Lobby'}</span>
+        </div>
+
+        <div class="invite-box">
+          <div class="code-row">
+            <div>
+              <div style="font-size:11px;font-weight:800;color:var(--ink-muted);text-transform:uppercase;letter-spacing:.08em;">Room Code</div>
+              <div class="room-code-pill" id="lobby-room-code">${escapeHtml(snap.roomCode)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-ghost btn-sm" id="btn-copy-code">${ICONS.copy} Copy Code</button>
+              <button class="btn btn-secondary btn-sm" id="btn-copy-link">${ICONS.share} Copy Link</button>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--ink-muted);word-break:break-all;">
+            ${escapeHtml(inviteUrl)}
+          </div>
+          ${props.copiedHint ? `<div style="font-size:12px;font-weight:800;color:var(--mint);display:flex;align-items:center;gap:5px;">${ICONS.check} ${escapeHtml(props.copiedHint)}</div>` : ''}
+        </div>
+
+        <div class="lobby-players">
+          <div class="player-slot ${me?.ready ? 'ready' : ''}">
+            ${renderAvatarSvg(me?.avatarSeed ?? 11, 52)}
+            <div class="slot-name">${escapeHtml(me?.nickname ?? 'You')}</div>
+            <div class="slot-tag">You • Online</div>
+            <span class="ready-pill ${me?.ready ? 'is-ready' : ''}">
+              ${me?.ready ? `${ICONS.check} Ready` : 'Not Ready'}
+            </span>
+          </div>
+
+          ${
+            opp
+              ? `
+              <div class="player-slot joined ${opp.ready ? 'ready' : ''}">
+                ${renderAvatarSvg(opp.avatarSeed, 52)}
+                <div class="slot-name">${escapeHtml(opp.nickname)}</div>
+                <div class="slot-tag">Opponent • ${opp.connected ? 'Online' : 'Reconnecting'}</div>
+                <span class="ready-pill ${opp.ready ? 'is-ready' : ''}">
+                  ${opp.ready ? `${ICONS.check} Ready` : 'Not Ready'}
+                </span>
+              </div>
+            `
+              : `
+              <div class="player-slot empty">
+                <div class="spinner" style="margin:14px 0;"></div>
+                <div class="slot-name">Open Seat</div>
+                <div class="slot-tag">Share link to invite</div>
+                <span class="ready-pill">Waiting...</span>
+              </div>
+            `
+          }
+        </div>
+
+        <p class="rules-bar">
+          First to settle all <b>${snap.targetRings} rings</b> onto the pegs wins! Both players have identical physics and must tap Ready to start.
+        </p>
+
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <button
+            class="btn ${me?.ready ? 'btn-ghost' : 'btn-success'} btn-lg"
+            id="btn-ready"
+            ${canReady ? '' : 'disabled'}
+          >
+            ${me?.ready ? 'Cancel Ready' : `${ICONS.check} Ready Up`}
+          </button>
+          <button class="btn btn-ghost" id="btn-leave-lobby">Leave</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelector('#btn-copy-code')?.addEventListener('click', props.onCopyCode);
+  container.querySelector('#btn-copy-link')?.addEventListener('click', props.onCopyLink);
+  container.querySelector('#btn-ready')?.addEventListener('click', props.onToggleReady);
+  container.querySelector('#btn-leave-lobby')?.addEventListener('click', props.onLeave);
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
