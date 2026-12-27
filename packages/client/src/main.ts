@@ -26,7 +26,7 @@ import { showAudioSettingsModal } from './ui/AudioSettingsModal.js';
 import { GameHudView } from './ui/GameHud.js';
 import { renderMatchLobby, renderOnlineHub } from './ui/LobbyScreen.js';
 import { renderMenuScreen } from './ui/MenuScreen.js';
-import { showPauseModal, showResultsModal } from './ui/ResultsOverlay.js';
+import { showForfeitConfirmModal, showPauseModal, showResultsModal } from './ui/ResultsOverlay.js';
 
 type AppScreen = 'menu' | 'solo' | 'online_hub' | 'online_lobby' | 'online_game';
 
@@ -36,6 +36,7 @@ interface DebugApi {
   qualityTier: () => string;
   audioSettings: () => { muted: boolean; masterVolume: number; sfxVolume: number; ambienceVolume: number };
   setCloseup: (enabled: boolean) => void;
+  setCloseupTarget: (target: 'none' | 'water' | 'casing' | 'rings' | 'button') => void;
   soloDropRing: (ringIndex: number, pegIndex: 0 | 1) => void;
   soloStep: (steps: number) => void;
   solo: () => {
@@ -545,6 +546,7 @@ class WaterfulApp {
           avatarSeed: view.local?.avatarSeed ?? this.identity.avatarSeed,
           placedCount: view.local?.placedCount ?? 0,
           connected: view.local?.connected ?? true,
+          shellColor: this.identity.shellTheme,
         },
         opponent: view.opponent
           ? {
@@ -552,6 +554,7 @@ class WaterfulApp {
               avatarSeed: view.opponent.avatarSeed,
               placedCount: view.opponent.placedCount,
               connected: view.opponent.connected,
+              shellColor: view.opponent.shellTheme === this.identity.shellTheme ? 'cobalt' : view.opponent.shellTheme,
             }
           : null,
         targetRings: view.targetRings,
@@ -572,7 +575,17 @@ class WaterfulApp {
         onOpenAudioSettings: () => this.openAudioSettings(),
         onPauseOrForfeit: () => {
           if (view.phase === 'finished') return;
-          this.net.forfeit();
+          this.clearModal();
+          this.closeModal = showForfeitConfirmModal(
+            this.uiLayer,
+            () => {
+              this.clearModal();
+              this.net.forfeit();
+            },
+            () => {
+              this.clearModal();
+            }
+          );
         },
         onHome: () => {
           void this.net.leave();
@@ -608,7 +621,7 @@ class WaterfulApp {
 
     if (view.phase === 'finished') {
       this.renderOnlineResults(view);
-    } else {
+    } else if (!this.uiLayer.querySelector('#forfeit-confirm-modal')) {
       this.clearModal();
     }
   }
@@ -839,6 +852,9 @@ class WaterfulApp {
       audioSettings: () => this.sound.getSettings(),
       setCloseup: (enabled) => {
         this.stage.localToy.setCloseupMode(enabled);
+      },
+      setCloseupTarget: (target) => {
+        this.stage.localToy.setCloseupTarget(target);
       },
       soloDropRing: (ringIndex, pegIndex) => {
         if (this.screen === 'solo') this.solo.dropRingOnPegForQa(ringIndex, pegIndex);

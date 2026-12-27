@@ -312,8 +312,10 @@ test.describe('Project Waterful Phase 3 — Visual QA, Audio, Solo & 2-Browser M
       const afterBPump = await getOnlineDebug(pageB);
       expect(Math.max(...afterBPump.localRings.map((r, i) => r.y - beforeBPump.localRings[i].y))).toBeGreaterThan(0.45);
 
-      // Forfeit -> identical winner & rematch
+      // Forfeit (with confirmation modal) -> identical winner & rematch
       await pageB.click('#hud-action');
+      await pageB.waitForSelector('#forfeit-confirm-modal');
+      await pageB.click('#confirm-forfeit');
       await pageA.waitForSelector('#results-modal');
       await pageB.waitForSelector('#results-modal');
       const finalA = await getOnlineDebug(pageA);

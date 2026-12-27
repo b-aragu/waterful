@@ -1,4 +1,4 @@
-import { formatTime, type PumpSide } from '@waterful/shared';
+import { RING_COLORS, formatTime, type PumpSide } from '@waterful/shared';
 import { renderAvatarSvg } from './Avatar.js';
 import { ICONS } from './Icons.js';
 
@@ -7,6 +7,7 @@ export interface HudPlayerInfo {
   avatarSeed: number;
   placedCount: number;
   connected: boolean;
+  shellColor?: string;
 }
 
 export interface GameHudProps {
@@ -29,9 +30,29 @@ export interface GameHudProps {
 
 function renderPips(placed: number, total: number): string {
   return Array.from({ length: total })
-    .map((_, i) => `<span class="pip ${i < placed ? 'filled' : ''}"></span>`)
+    .map((_, i) => {
+      const col = RING_COLORS[i % RING_COLORS.length];
+      const active = i < placed;
+      const style = active ? `--pip-col:${col};` : '';
+      return `<span class="pip ${active ? 'filled' : ''}" style="${style}"></span>`;
+    })
     .join('');
 }
+
+const SHELL_SWATCH: Record<string, string> = {
+  coral: '#f26a63',
+  cobalt: '#47a6ef',
+  teal: '#3dc9c0',
+  amber: '#f4a93a',
+};
+
+function swatchColor(shell?: string, fallback = '#f26a63'): string {
+  if (!shell) return fallback;
+  return SHELL_SWATCH[shell] || shell;
+}
+
+const LEFT_ARROW_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`;
+const RIGHT_ARROW_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
 
 export class GameHudView {
   private container: HTMLElement;
@@ -56,16 +77,20 @@ export class GameHudView {
     this.onHome = props.onHome;
 
     const isLandscape = window.innerWidth / Math.max(1, window.innerHeight) >= 1.15;
+    const localCol = swatchColor(props.local.shellColor, '#f26a63');
+    const oppCol = swatchColor(props.opponent?.shellColor, '#47a6ef');
+
     this.container.innerHTML = `
       <div class="game-hud ${props.mode === 'online' && isLandscape ? 'online-landscape' : ''}" id="game-hud-root">
-        <div>
+        <div class="hud-header-wrap">
           <div class="hud-top">
-            <div class="hud-player" id="hud-local">
-              <div id="hud-local-av">${renderAvatarSvg(props.local.avatarSeed, 30)}</div>
+            <div class="hud-player" id="hud-local" style="--player-col:${localCol};">
+              <div class="hud-av-ring">${renderAvatarSvg(props.local.avatarSeed, 28)}<span class="conn-dot ${props.local.connected ? 'ok' : 'off'}"></span></div>
               <div class="hud-player-info">
                 <div class="hud-player-name" id="hud-local-name">${escapeHtml(props.local.nickname)}</div>
                 <div class="ring-pips" id="hud-local-pips">${renderPips(props.local.placedCount, props.targetRings)}</div>
               </div>
+              <div class="hud-score-num" id="hud-local-score">${props.local.placedCount}<span>/${props.targetRings}</span></div>
             </div>
 
             <div class="hud-center">
@@ -77,22 +102,25 @@ export class GameHudView {
               ${
                 props.opponent
                   ? `
-                  <div class="hud-player" id="hud-opp">
-                    <div id="hud-opp-av">${renderAvatarSvg(props.opponent.avatarSeed, 30)}</div>
-                    <div class="hud-player-info">
+                  <div class="hud-player hud-opp" id="hud-opp" style="--player-col:${oppCol};">
+                    <div class="hud-score-num" id="hud-opp-score">${props.opponent.placedCount}<span>/${props.targetRings}</span></div>
+                    <div class="hud-player-info align-end">
                       <div class="hud-player-name" id="hud-opp-name">${escapeHtml(props.opponent.nickname)}</div>
                       <div class="ring-pips" id="hud-opp-pips">${renderPips(props.opponent.placedCount, props.targetRings)}</div>
                     </div>
+                    <div class="hud-av-ring">${renderAvatarSvg(props.opponent.avatarSeed, 28)}<span class="conn-dot ${props.opponent.connected ? 'ok' : 'off'}" id="hud-opp-conn"></span></div>
                   </div>
                 `
                   : ''
               }
-              <button class="btn btn-ghost btn-sm btn-icon" id="hud-audio-settings" title="Audio settings" aria-label="Audio settings">${ICONS.sliders}</button>
-              <button class="btn btn-ghost btn-sm btn-icon" id="hud-mute" aria-label="Toggle sound">${props.muted ? ICONS.soundOff : ICONS.soundOn}</button>
-              <button class="btn btn-ghost btn-sm" id="hud-action">
-                ${props.mode === 'solo' ? `${ICONS.pause} Pause` : `${ICONS.flag} Forfeit`}
-              </button>
-              ${props.mode === 'solo' ? `<button class="btn btn-ghost btn-sm" id="hud-home">Menu</button>` : ''}
+              <div class="hud-tool-cluster">
+                <button class="hud-icon-btn" id="hud-audio-settings" title="Audio settings" aria-label="Audio settings">${ICONS.sliders}</button>
+                <button class="hud-icon-btn" id="hud-mute" aria-label="Toggle sound">${props.muted ? ICONS.soundOff : ICONS.soundOn}</button>
+                <button class="hud-sec-btn" id="hud-action" title="${props.mode === 'solo' ? 'Pause' : 'Forfeit match'}">
+                  ${props.mode === 'solo' ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.flag}<span>Forfeit</span>`}
+                </button>
+                ${props.mode === 'solo' ? `<button class="hud-sec-btn" id="hud-home"><span>Menu</span></button>` : ''}
+              </div>
             </div>
           </div>
 
@@ -103,15 +131,27 @@ export class GameHudView {
 
         ${props.mode === 'online' ? `<div class="pip-label" id="pip-label">Opponent</div>` : ''}
 
-        <div class="pump-bar">
-          <button class="pump-btn interactive" id="pump-left" aria-label="Left water pump">
-            <span>LEFT</span>
-            <span class="key-cap">A / ←</span>
-          </button>
-          <button class="pump-btn interactive" id="pump-right" aria-label="Right water pump">
-            <span>RIGHT</span>
-            <span class="key-cap">D / →</span>
-          </button>
+        <div class="pump-dock-wrap">
+          <div class="pump-bar">
+            <button class="pump-btn pump-btn-left interactive" id="pump-left" aria-label="Left water pump">
+              <span class="pump-well">
+                <span class="pump-cap">
+                  <span class="pump-arrow">${LEFT_ARROW_SVG}</span>
+                  <span class="pump-label">LEFT</span>
+                  <span class="key-cap">A / ←</span>
+                </span>
+              </span>
+            </button>
+            <button class="pump-btn pump-btn-right interactive" id="pump-right" aria-label="Right water pump">
+              <span class="pump-well">
+                <span class="pump-cap">
+                  <span class="pump-arrow">${RIGHT_ARROW_SVG}</span>
+                  <span class="pump-label">RIGHT</span>
+                  <span class="key-cap">D / →</span>
+                </span>
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -165,15 +205,24 @@ export class GameHudView {
     if (props.local) {
       const nameEl = this.container.querySelector('#hud-local-name');
       const pipsEl = this.container.querySelector('#hud-local-pips');
+      const scoreEl = this.container.querySelector('#hud-local-score');
       if (nameEl) nameEl.textContent = props.local.nickname;
       if (pipsEl) pipsEl.innerHTML = renderPips(props.local.placedCount, props.targetRings);
+      if (scoreEl) scoreEl.innerHTML = `${props.local.placedCount}<span>/${props.targetRings}</span>`;
     }
 
     if (props.opponent) {
       const nameEl = this.container.querySelector('#hud-opp-name');
       const pipsEl = this.container.querySelector('#hud-opp-pips');
+      const scoreEl = this.container.querySelector('#hud-opp-score');
+      const connEl = this.container.querySelector('#hud-opp-conn');
       if (nameEl) nameEl.textContent = props.opponent.nickname;
       if (pipsEl) pipsEl.innerHTML = renderPips(props.opponent.placedCount, props.targetRings);
+      if (scoreEl) scoreEl.innerHTML = `${props.opponent.placedCount}<span>/${props.targetRings}</span>`;
+      if (connEl) {
+        connEl.classList.toggle('ok', props.opponent.connected);
+        connEl.classList.toggle('off', !props.opponent.connected);
+      }
     }
 
     if (props.elapsedMs !== undefined) {
@@ -183,7 +232,11 @@ export class GameHudView {
 
     if (props.rttMs !== undefined) {
       const pEl = this.container.querySelector('#hud-ping');
-      if (pEl) pEl.textContent = props.rttMs > 0 ? `${props.rttMs}ms` : 'LIVE';
+      if (pEl) {
+        pEl.textContent = props.rttMs > 0 ? `${props.rttMs}ms` : 'LIVE';
+        pEl.classList.toggle('warn', props.rttMs > 250 && props.rttMs <= 500);
+        pEl.classList.toggle('bad', props.rttMs > 500);
+      }
     }
 
     if (props.muted !== undefined) {

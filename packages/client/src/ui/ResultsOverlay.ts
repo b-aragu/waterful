@@ -117,6 +117,30 @@ export function showPauseModal(
   return () => backdrop.remove();
 }
 
+export function showForfeitConfirmModal(
+  container: HTMLElement,
+  onConfirm: () => void,
+  onCancel: () => void
+): () => void {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop interactive';
+  backdrop.id = 'forfeit-confirm-modal';
+  backdrop.innerHTML = `
+    <div class="card modal-card">
+      <h2 style="font-size:22px;">Forfeit match?</h2>
+      <p style="font-size:13.5px;color:var(--ink-muted);">Your opponent will be declared the winner.</p>
+      <div class="modal-actions">
+        <button class="btn btn-danger" id="confirm-forfeit">${ICONS.flag} Forfeit</button>
+        <button class="btn btn-secondary" id="cancel-forfeit">Keep Playing</button>
+      </div>
+    </div>
+  `;
+  container.appendChild(backdrop);
+  backdrop.querySelector('#confirm-forfeit')?.addEventListener('click', onConfirm);
+  backdrop.querySelector('#cancel-forfeit')?.addEventListener('click', onCancel);
+  return () => backdrop.remove();
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 }

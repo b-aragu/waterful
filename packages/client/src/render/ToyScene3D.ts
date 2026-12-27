@@ -75,13 +75,15 @@ function createRoundedRectShape(w: number, h: number, r: number): THREE.Shape {
   return s;
 }
 
-// Richer jewel-toned molded plastic colors (avoid washed-out pastel look under studio light)
-const TOY_PALETTE: Record<string, { shell: string; trim: string; bezel: string }> = {
-  coral: { shell: '#d9383a', trim: '#ff7066', bezel: '#fff5f3' },
-  cobalt: { shell: '#0f6fb8', trim: '#4cb9ff', bezel: '#eff8ff' },
-  teal: { shell: '#0d8589', trim: '#4ce0d6', bezel: '#edfffe' },
-  amber: { shell: '#d96e11', trim: '#ffb545', bezel: '#fff9ed' },
+// Richer molded ABS vintage TOMY tones (calibrated so top bezel keeps curve & highlight instead of blowing out)
+const TOY_PALETTE: Record<string, { shell: string; trim: string; bezel: string; seam: string }> = {
+  coral: { shell: '#d94345', trim: '#f26a63', bezel: '#fcebe9', seam: '#8f2224' },
+  cobalt: { shell: '#1f72bd', trim: '#47a6ef', bezel: '#e9f4fc', seam: '#0f4678' },
+  teal: { shell: '#118088', trim: '#3dc9c0', bezel: '#e8faf8', seam: '#0a5057' },
+  amber: { shell: '#cf6d14', trim: '#f4a93a', bezel: '#fdf3e2', seam: '#874308' },
 };
+
+export type CloseupTarget = 'none' | 'water' | 'casing' | 'rings' | 'button';
 
 /**
  * Product-grade 3D recreation of the vintage handheld Waterful ring toss toy.
@@ -114,11 +116,12 @@ export class ToyScene3D {
   private casingMat: THREE.MeshPhysicalMaterial;
   private trimMat: THREE.MeshPhysicalMaterial;
   private bezelMat: THREE.MeshPhysicalMaterial;
+  private seamMat: THREE.MeshStandardMaterial;
   private time = 0;
   private recoilY = 0;
   private victoryActive = false;
   private victoryTimer = 0;
-  private closeupMode = false;
+  private closeupTarget: CloseupTarget = 'none';
   private isHeroIdle = false;
   private targetSwayX = 0;
   private targetSwayY = 0;
@@ -143,27 +146,27 @@ export class ToyScene3D {
     const hemi = new THREE.HemisphereLight('#e8fbff', '#0d3652', 1.0);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight('#fff5e4', 1.85);
-    key.position.set(5.2, 10.2, 11.5);
+    const key = new THREE.DirectionalLight('#fff2dd', 1.45);
+    key.position.set(5.4, 9.8, 11.2);
     if (tier === 'high') {
       key.castShadow = true;
-      key.shadow.mapSize.set(512, 512);
+      key.shadow.mapSize.set(1024, 1024);
       key.shadow.camera.near = 2;
       key.shadow.camera.far = 28;
       key.shadow.camera.left = -5;
       key.shadow.camera.right = 5;
       key.shadow.camera.top = 9.5;
       key.shadow.camera.bottom = -3;
-      key.shadow.bias = -0.0008;
+      key.shadow.bias = -0.0006;
     }
     this.scene.add(key);
 
-    const rim = new THREE.DirectionalLight('#6be6ff', 1.25);
-    rim.position.set(-7.2, 6.0, -5.5);
+    const rim = new THREE.DirectionalLight('#6ee5ff', 1.15);
+    rim.position.set(-7.5, 5.8, -5.8);
     this.scene.add(rim);
 
-    const fill = new THREE.PointLight('#b0ecff', 0.95, 22);
-    fill.position.set(0, 6.4, 6.2);
+    const fill = new THREE.PointLight('#9fe3ff', 0.65, 22);
+    fill.position.set(-1.5, 5.8, 6.8);
     this.scene.add(fill);
 
     // Reactive underwater nozzle uplights
@@ -179,29 +182,35 @@ export class ToyScene3D {
 
     this.casingMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(pal.shell),
-      roughness: 0.20,
+      roughness: 0.25,
       roughnessMap,
-      metalness: 0.03,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.09,
-      reflectivity: 0.92,
-      sheen: 0.15,
+      metalness: 0.02,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.14,
+      reflectivity: 0.85,
+      sheen: 0.12,
       sheenColor: new THREE.Color('#ffd8d0'),
     });
 
     this.trimMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(pal.trim),
-      roughness: 0.18,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.11,
+      roughness: 0.22,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.14,
     });
 
     this.bezelMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(pal.bezel),
-      roughness: 0.16,
+      roughness: 0.18,
       clearcoat: 0.90,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
+    });
+
+    this.seamMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(pal.seam),
+      roughness: 0.42,
+      metalness: 0.04,
     });
 
     this.causticsMat = createCausticsMaterial();
@@ -250,10 +259,12 @@ export class ToyScene3D {
       shell: (SHELL_THEMES.find((t) => t.id === themeId) ?? SHELL_THEMES[0]).color,
       trim: (SHELL_THEMES.find((t) => t.id === themeId) ?? SHELL_THEMES[0]).trim,
       bezel: '#f5fbff',
+      seam: '#1a2f44',
     };
     this.casingMat.color.set(pal.shell);
     this.trimMat.color.set(pal.trim);
     this.bezelMat.color.set(pal.bezel);
+    this.seamMat.color.set(pal.seam);
   }
 
   setHeroIdle(idle: boolean): void {
@@ -261,7 +272,11 @@ export class ToyScene3D {
   }
 
   setCloseupMode(enabled: boolean): void {
-    this.closeupMode = enabled;
+    this.closeupTarget = enabled ? 'water' : 'none';
+  }
+
+  setCloseupTarget(target: CloseupTarget): void {
+    this.closeupTarget = target;
   }
 
   startVictoryCelebration(): void {
@@ -312,16 +327,30 @@ export class ToyScene3D {
     shell.position.set(0, outerCenterY, -0.02);
     this.root.add(shell);
 
-    // Subtle darker molded parting seam wrapping the casing perimeter
-    const seamMat = new THREE.MeshStandardMaterial({
-      color: '#000000',
-      transparent: true,
-      opacity: 0.14,
-      roughness: 0.6,
-    });
-    const seam = new THREE.Mesh(new THREE.BoxGeometry(outerW + 0.46, outerH + 0.2, 0.04), seamMat);
+    // Subtle recessed perimeter parting-line collar wrapping the rounded casing (no flat box edge!)
+    const seamShape = createRoundedRectShape(outerW + 0.44, outerH + 0.44, 1.44);
+    const seamHole = createRoundedRectShape(outerW + 0.16, outerH + 0.16, 1.30);
+    seamShape.holes.push(seamHole);
+    const seamGeo = new THREE.ExtrudeGeometry(seamShape, { depth: 0.08, bevelEnabled: false, curveSegments: 16 });
+    seamGeo.center();
+    const seam = new THREE.Mesh(seamGeo, this.seamMat);
     seam.position.set(0, outerCenterY, -0.18);
     this.root.add(seam);
+
+    // Subtle sculpted lower button-deck contour panel framing the two physical pump domes
+    const deckShape = createRoundedRectShape(6.16, 2.28, 1.02);
+    const deckGeo = new THREE.ExtrudeGeometry(deckShape, {
+      depth: 0.10,
+      bevelEnabled: true,
+      bevelThickness: 0.035,
+      bevelSize: 0.04,
+      bevelSegments: 2,
+      curveSegments: 14,
+    });
+    deckGeo.center();
+    const deck = new THREE.Mesh(deckGeo, this.trimMat);
+    deck.position.set(0, -1.44, CHAMBER.MAX_Z + 0.44);
+    this.root.add(deck);
 
     // Solid back casing plate behind chamber
     const backShape = createRoundedRectShape(outerW - 0.22, outerH - 0.22, 1.08);
@@ -376,18 +405,34 @@ export class ToyScene3D {
       }
     }
 
-    // Classic top rubberized water fill-plug cap + collar
+    // Classic top rubberized water fill-plug gasket + thumb-tab cap
     const capMat = new THREE.MeshPhysicalMaterial({
-      color: '#f8fafc',
-      roughness: 0.34,
+      color: '#f1f5f9',
+      roughness: 0.36,
       clearcoat: 0.45,
     });
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.14, 22), this.trimMat);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.50, 0.14, 24), this.trimMat);
     collar.position.set(0, outerCenterY + outerH / 2 + 0.15, -0.02);
     this.root.add(collar);
+    const gasket = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 10, 24), this.seamMat);
+    gasket.rotation.x = Math.PI / 2;
+    gasket.position.set(0, outerCenterY + outerH / 2 + 0.22, -0.02);
+    this.root.add(gasket);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.28, 22), capMat);
-    cap.position.set(0, outerCenterY + outerH / 2 + 0.30, -0.02);
+    cap.position.set(0, outerCenterY + outerH / 2 + 0.32, -0.02);
     this.root.add(cap);
+    const thumbTab = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.18), capMat);
+    thumbTab.position.set(0.28, outerCenterY + outerH / 2 + 0.26, -0.02);
+    this.root.add(thumbTab);
+
+    // Subtle soft ambient drop shadow backing behind the toy (replaces flat dark oval disc!)
+    const glowTex = createSoftShadowTexture();
+    const backShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(10.6, 14.4),
+      new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0.42, depthWrite: false })
+    );
+    backShadow.position.set(0.2, outerCenterY - 0.35, -CHAMBER.DEPTH / 2 - 1.15);
+    this.root.add(backShadow);
 
     // Side molded ergonomic grip ridges
     for (const s of [-1, 1]) {
@@ -587,49 +632,71 @@ export class ToyScene3D {
 
   private buildPumpButtons(): void {
     const housingMat = new THREE.MeshPhysicalMaterial({
-      color: '#0d1520',
-      roughness: 0.45,
-      transparent: true,
-      opacity: 0.78,
+      color: '#111824',
+      roughness: 0.46,
+      metalness: 0.12,
+    });
+    const bezelRimMat = new THREE.MeshPhysicalMaterial({
+      color: '#d99a08',
+      roughness: 0.24,
+      clearcoat: 0.85,
     });
     const innerRingMat = new THREE.MeshStandardMaterial({
-      color: '#b87200',
-      roughness: 0.32,
+      color: '#a86700',
+      roughness: 0.38,
     });
+
+    // Sculpted lathe-turned vintage convex-to-concave rubber push dome (wound bottom→top so normals face outward!)
+    const domePts: THREE.Vector2[] = [
+      new THREE.Vector2(0.84, 0.0),
+      new THREE.Vector2(0.82, 0.14),
+      new THREE.Vector2(0.76, 0.27),
+      new THREE.Vector2(0.66, 0.35),
+      new THREE.Vector2(0.48, 0.37),
+      new THREE.Vector2(0.24, 0.34),
+      new THREE.Vector2(0.0, 0.35),
+    ];
+    const domeGeo = new THREE.LatheGeometry(domePts, 36);
+    domeGeo.computeVertexNormals();
+    domeGeo.rotateX(Math.PI / 2);
 
     for (let side = 0; side < 2; side++) {
       const bx = side === 0 ? -1.96 : 1.96;
       const by = -1.44;
-      // Sit proudly in front of the extruded coral front wall (Z ≈ 1.24) so buttons never clip when depressed
       const bz = CHAMBER.MAX_Z + 0.56;
 
-      const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.90, 0.96, 0.24, 30), housingMat);
+      // Deep recessed dark socket well
+      const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.94, 0.99, 0.18, 32), housingMat);
       socket.rotation.x = Math.PI / 2;
-      socket.position.set(bx, by, bz - 0.14);
+      socket.position.set(bx, by, bz - 0.10);
       this.root.add(socket);
 
+      // Chamfered outer bezel ring catching studio rim highlight
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.90, 0.058, 12, 34), bezelRimMat);
+      rim.position.set(bx, by, bz + 0.0);
+      this.root.add(rim);
+
       const domeMat = new THREE.MeshPhysicalMaterial({
-        color: '#f7b900',
-        roughness: 0.19,
-        metalness: 0.05,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.09,
+        color: '#f8bc0c',
+        roughness: 0.22,
+        metalness: 0.02,
+        clearcoat: 0.96,
+        clearcoatRoughness: 0.11,
         reflectivity: 0.92,
       });
       this.pumpCapMats.push(domeMat);
 
       const group = new THREE.Group();
-      group.position.set(bx, by, bz + 0.08);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.82, 0.42, 30), domeMat);
-      cap.rotation.x = Math.PI / 2;
+      group.position.set(bx, by, bz + 0.02);
+      const cap = new THREE.Mesh(domeGeo, domeMat);
       group.add(cap);
 
-      // Subtle tactile concentric grip rings on the button dome
-      const groove1 = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.045, 10, 26), innerRingMat);
-      groove1.position.z = 0.22;
+      // Tactile concentric grip grooves nestled on the front face of the molded dome
+      const groove1 = new THREE.Mesh(new THREE.TorusGeometry(0.53, 0.036, 10, 28), innerRingMat);
+      groove1.position.z = 0.36;
       group.add(groove1);
-      const groove2 = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.032, 8, 22), innerRingMat);
-      groove2.position.z = 0.22;
+      const groove2 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.028, 8, 24), innerRingMat);
+      groove2.position.z = 0.34;
       group.add(groove2);
 
       this.root.add(group);
@@ -762,11 +829,20 @@ export class ToyScene3D {
     this.time += dt;
     this.recoilY *= Math.exp(-14 * dt);
 
-    // Camera framing (supports macro close-up inspection mode for product shots)
+    // Camera framing (supports macro product QA targets)
     this.camera.aspect = aspect;
-    if (this.closeupMode) {
-      this.camera.position.set(0.35, 2.55, 8.2);
-      this.camera.lookAt(0, 1.75, 0);
+    if (this.closeupTarget === 'water') {
+      this.camera.position.set(0.35, 3.05, 8.6);
+      this.camera.lookAt(0, 2.35, 0);
+    } else if (this.closeupTarget === 'rings') {
+      this.camera.position.set(-0.25, 2.25, 6.8);
+      this.camera.lookAt(0, 1.45, 0);
+    } else if (this.closeupTarget === 'casing') {
+      this.camera.position.set(5.4, 8.2, 10.6);
+      this.camera.lookAt(0, 6.2, 0);
+    } else if (this.closeupTarget === 'button') {
+      this.camera.position.set(-1.3, -0.35, 6.6);
+      this.camera.lookAt(-1.5, -1.45, 0.9);
     } else {
       const toyHeight = 11.85;
       const toyWidth = 8.2;
@@ -834,13 +910,13 @@ export class ToyScene3D {
       sw.mat.opacity = (1 - p) * 0.55;
     }
 
-    // Smooth button depression depth & warm press lighting tint (stays clearly in front of casing face)
+    // Smooth lathe dome depression & subtle warm press lighting tint
     for (let side = 0; side < 2; side++) {
       const btn = this.pumpButtons[side];
-      const targetZ = CHAMBER.MAX_Z + 0.64 - this.pumpPress[side] * 0.16;
+      const targetZ = CHAMBER.MAX_Z + 0.58 - this.pumpPress[side] * 0.14;
       btn.position.z += (targetZ - btn.position.z) * Math.min(1, dt * 26);
       this.pumpCapMats[side].emissive.set('#ffb800');
-      this.pumpCapMats[side].emissiveIntensity = this.pumpPress[side] * 0.20;
+      this.pumpCapMats[side].emissiveIntensity = this.pumpPress[side] * 0.22;
     }
 
     // Spawn & animate rising bubbles from nozzles when pumped

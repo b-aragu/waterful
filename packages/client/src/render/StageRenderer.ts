@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { RingTransform } from '@waterful/shared';
 import { AquaticWorld3D, type QualityTier } from './AquaticWorld3D.js';
 import { ToyScene3D } from './ToyScene3D.js';
@@ -7,9 +6,54 @@ import { ToyScene3D } from './ToyScene3D.js';
 export type StageMode = 'hero' | 'solo' | 'online';
 
 /**
+ * Builds a custom studio-aquatic PBR environment map (no external HDR download):
+ * soft warm daylight key softbox, gentle cool side bounce panels, and deep
+ * turquoise underwater ambient surround so molded plastic casings show rich
+ * realistic reflections without blowing out the top edge to pure white.
+ */
+function createStudioAquaticEnvironment(): THREE.Scene {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color('#13465e');
+
+  const addPanel = (
+    w: number,
+    h: number,
+    x: number,
+    y: number,
+    z: number,
+    rx: number,
+    ry: number,
+    color: string,
+    intensity = 1
+  ) => {
+    const col = new THREE.Color(color).multiplyScalar(intensity);
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })
+    );
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, 0);
+    s.add(m);
+  };
+
+  // Overhead softbox (warm-neutral daylight, controlled intensity)
+  addPanel(14, 9, 0, 10, 4, Math.PI / 2, 0, '#e8f9ff', 1.65);
+  // Front-right studio key strip reflector
+  addPanel(6, 14, 10, 3, 9, 0, -Math.PI / 3.2, '#fff4e0', 1.85);
+  // Front-left aqua rim reflector
+  addPanel(5, 13, -11, 2, 6, 0, Math.PI / 2.6, '#7ceaff', 1.55);
+  // Soft deep ocean floor bounce
+  addPanel(18, 18, 0, -9, 0, -Math.PI / 2, 0, '#0a3147', 0.9);
+  // Rear turquoise halo for translucent bezel edge glow
+  addPanel(18, 10, 0, 4, -12, 0, 0, '#36b5cf', 1.15);
+
+  return s;
+}
+
+/**
  * Single WebGLRenderer combining:
- * 1. Full-screen client-side miniature AquaticWorld3D (sunbeams, swaying flora,
- *    ambient tropical fish schools, depth dust & bubble streams)
+ * 1. Full-screen client-side miniature AquaticWorld3D (sunbeams, sculpted seabed,
+ *    coral wings, swaying flora, ambient fish schools, depth motes & bubbles)
  * 2. One (hero / solo) or two (online 1v1) foreground 3D Waterful toy viewports
  *    via setViewport / setScissor with adaptive GPU quality and context-loss recovery.
  */
@@ -64,7 +108,7 @@ export class StageRenderer {
     const lowMem =
       typeof navigator !== 'undefined' &&
       typeof (navigator as unknown as { deviceMemory?: number }).deviceMemory === 'number' &&
-      ((navigator as unknown as { deviceMemory: number }).deviceMemory <= 4);
+      (navigator as unknown as { deviceMemory: number }).deviceMemory <= 4;
 
     this.tier = this.softwareRenderer ? 'low' : lowMem ? 'medium' : 'high';
 
@@ -72,15 +116,15 @@ export class StageRenderer {
       this.tier === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, this.tier === 'medium' ? 1.5 : 2)
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = this.tier === 'high';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.autoClear = false;
     this.renderer.setScissorTest(true);
 
-    // Lightweight PBR environment reflections (no external HDR downloads required)
+    // Custom studio-aquatic PBR reflections (zero external downloads)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envTex = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.envTex = this.pmrem.fromScene(createStudioAquaticEnvironment(), 0.05).texture;
 
     this.world = new AquaticWorld3D(this.tier, reducedMotion);
     this.localToy = new ToyScene3D(localShell, true, this.tier);
@@ -88,7 +132,6 @@ export class StageRenderer {
     this.localToy.scene.environment = this.envTex;
     this.opponentToy.scene.environment = this.envTex;
 
-    // Graceful WebGL context-loss recovery
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.contextLost = true;
@@ -166,7 +209,7 @@ export class StageRenderer {
     const h = this.height;
     const aspect = w / h;
 
-    // 1. Render full-screen miniature aquatic world backdrop first
+    // 1. Full-screen layered miniature aquatic world backdrop
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, w, h);
     this.renderer.clear(true, true, true);
@@ -174,7 +217,7 @@ export class StageRenderer {
     this.renderer.render(this.world.scene, this.world.camera);
     this.renderer.clearDepth();
 
-    // 2. Render foreground 3D Waterful toy viewport(s) seamlessly over the aquatic world
+    // 2. Foreground 3D Waterful toy viewport(s)
     this.renderer.setScissorTest(true);
 
     if (this.mode === 'hero') {
@@ -183,7 +226,6 @@ export class StageRenderer {
         const vw = Math.floor(w * 0.54);
         this.renderViewport(this.localToy, vx, 0, vw, h, dt);
       } else {
-        // Mobile Portrait: showcase floating toy cleanly in upper 48% above the menu card
         const topAreaH = Math.floor(h * 0.46);
         const bottomOffset = h - topAreaH - 6;
         this.renderViewport(this.localToy, 0, bottomOffset, w, topAreaH, dt);
@@ -192,35 +234,37 @@ export class StageRenderer {
     }
 
     if (this.mode === 'solo') {
-      const topPad = Math.min(68, Math.floor(h * 0.095));
-      const botPad = Math.min(112, Math.floor(h * 0.145));
+      const topPad = Math.min(72, Math.floor(h * 0.095));
+      const botPad = Math.min(120, Math.floor(h * 0.155));
       this.renderViewport(this.localToy, 0, botPad, w, Math.max(160, h - topPad - botPad), dt);
       return;
     }
 
-    // Online 1v1 dual-viewport scissor rendering
+    // Online 1v1 harmonious balanced side-by-side composition
     if (aspect >= 1.15) {
       const isShortLandscape = h < 500;
-      const topPad = isShortLandscape ? 50 : 68;
-      const botPad = isShortLandscape ? 16 : 104;
+      const topPad = isShortLandscape ? 52 : 76;
+      const botPad = isShortLandscape ? 22 : 114;
       const availH = Math.max(180, h - topPad - botPad);
-      const leftW = Math.floor(w * 0.53);
-      const rightW = w - leftW;
-      this.renderViewport(this.localToy, 0, botPad, leftW, availH, dt);
+      const sideMargin = isShortLandscape ? Math.floor(w * 0.08) : Math.floor(w * 0.05);
+      const innerW = w - sideMargin * 2;
+      const leftW = Math.floor(innerW * 0.52);
+      const rightW = innerW - leftW;
+      this.renderViewport(this.localToy, sideMargin, botPad, leftW, availH, dt);
       this.renderViewport(
         this.opponentToy,
-        leftW,
-        botPad + Math.floor(availH * 0.04),
+        sideMargin + leftW,
+        botPad + Math.floor(availH * 0.03),
         rightW,
-        Math.floor(availH * 0.92),
+        Math.floor(availH * 0.94),
         dt
       );
     } else {
-      // Mobile Portrait: large playable toy + live 3D PiP opponent cleanly tucked in upper right
+      // Mobile Portrait: large centered playable toy + crisp opponent PiP upper right
       const topPad = 112;
-      const botPad = 108;
+      const botPad = 114;
       const pipW = Math.floor(Math.min(92, w * 0.24));
-      const pipH = Math.floor(pipW * 1.44);
+      const pipH = Math.floor(pipW * 1.42);
       const pipX = w - pipW - 10;
       const pipY = h - topPad - pipH - 2;
 
@@ -228,12 +272,11 @@ export class StageRenderer {
         this.localToy,
         0,
         botPad,
-        Math.floor(w * 0.94),
+        Math.floor(w * 0.96),
         Math.max(200, h - topPad - botPad),
         dt
       );
 
-      // Render crisp opponent PiP over subtle translucent depth frame
       this.renderer.setViewport(pipX, pipY, pipW, pipH);
       this.renderer.setScissor(pipX, pipY, pipW, pipH);
       this.renderer.clearDepth();
