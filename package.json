@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Project Waterful — Production 3D Online Multiplayer Water Ring Toss Arcade Game",
   "type": "module",
+  "packageManager": "pnpm@12.3.4",
   "scripts": {
     "dev": "concurrently -n server,client -c cyan,magenta \"pnpm --filter @waterful/server dev\" \"pnpm --filter @waterful/client dev\"",
     "dev:server": "pnpm --filter @waterful/server dev",
