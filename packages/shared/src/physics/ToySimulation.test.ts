@@ -221,4 +221,98 @@ describe('ToySimulation (Rapier 3D Compound Torus Physics)', () => {
       sim.dispose();
     }
   });
+
+  it('rings cannot thread through each other or become linked when slammed edge-first into another ring', () => {
+    const sim = new ToySimulation({ seed: 31415 });
+    try {
+      for (let i = 2; i < RING_COUNT; i++) {
+        sim.setRingPoseForTest(i, { x: 2.2, y: 0.6 + i * 0.85, z: 0 });
+      }
+      // Settle & lock Ring 0 flat on Peg 0
+      sim.setRingPoseForTest(0, { x: PEG_POSITIONS[0], y: PEG_TIP_Y + 0.55, z: 0 });
+      runSteps(sim, 220);
+      expect(sim.getSnapshot().rings[0].placedPeg).toBe(0);
+
+      // Drop Ring 1 tilted 85 degrees (edge-first) straight down onto the center of Ring 0
+      const tilt = (85 * Math.PI) / 180;
+      const lockedY = sim.getSnapshot().rings[0].y;
+      sim.setRingPoseForTest(
+        1,
+        { x: PEG_POSITIONS[0], y: lockedY + 1.15, z: 0 },
+        { x: 0, y: 0, z: Math.sin(tilt / 2), w: Math.cos(tilt / 2) }
+      );
+      runSteps(sim, 180);
+
+      // Ring 1 must stay above Ring 0's solid disc hull (exact 2*R_TUBE = 0.23 clearance)
+      // and never thread through it — either deflecting away or stacking flat on top.
+      const afterDrop = sim.getSnapshot().rings[1];
+      expect(Number.isFinite(afterDrop.y)).toBe(true);
+      expect(afterDrop.y).toBeGreaterThanOrEqual(lockedY + 0.22);
+
+      // Test two FREE rings slammed edge-first directly above the left nozzle (x = -1.95) —
+      // they must deflect without threading and separate cleanly when pumped.
+      sim.setRingPoseForTest(2, { x: -1.95, y: 3.5, z: 0 });
+      sim.setRingPoseForTest(
+        3,
+        { x: -1.95, y: 4.35, z: 0 },
+        { x: 0, y: 0, z: Math.sin(tilt / 2), w: Math.cos(tilt / 2) }
+      );
+      runSteps(sim, 60);
+
+      const r2AfterImpact = sim.getSnapshot().rings[2];
+      const r3AfterImpact = sim.getSnapshot().rings[3];
+      const sepAfterImpact = Math.hypot(
+        r3AfterImpact.x - r2AfterImpact.x,
+        r3AfterImpact.y - r2AfterImpact.y,
+        r3AfterImpact.z - r2AfterImpact.z
+      );
+      expect(Number.isFinite(sepAfterImpact)).toBe(true);
+      expect(sepAfterImpact).toBeGreaterThanOrEqual(0.22);
+      expect(r3AfterImpact.y).toBeGreaterThanOrEqual(r2AfterImpact.y + 0.2);
+
+      // Pump left jet and verify both free rings lift freely without interlocking
+      sim.setPump(0, true);
+      runSteps(sim, 45);
+      const r2AfterPump = sim.getSnapshot().rings[2];
+      const r3AfterPump = sim.getSnapshot().rings[3];
+      expect(r3AfterPump.y).toBeGreaterThan(r3AfterImpact.y + 0.35);
+      expect(
+        Math.hypot(
+          r3AfterPump.x - r2AfterPump.x,
+          r3AfterPump.y - r2AfterPump.y,
+          r3AfterPump.z - r2AfterPump.z
+        )
+      ).toBeGreaterThanOrEqual(0.22);
+      sim.setPump(0, false);
+    } finally {
+      sim.dispose();
+    }
+  });
+
+  it('three rings stack cleanly on a single peg without snagging or interlocking', () => {
+    const sim = new ToySimulation({ seed: 27182 });
+    try {
+      for (let i = 3; i < RING_COUNT; i++) {
+        sim.setRingPoseForTest(i, { x: 2.2, y: 0.6 + i * 0.85, z: 0 });
+      }
+      sim.setRingPoseForTest(0, { x: PEG_POSITIONS[0], y: PEG_TIP_Y + 0.55, z: 0 });
+      runSteps(sim, 220);
+
+      sim.setRingPoseForTest(1, { x: PEG_POSITIONS[0], y: PEG_TIP_Y + 0.65, z: 0 });
+      runSteps(sim, 240);
+
+      sim.setRingPoseForTest(2, { x: PEG_POSITIONS[0], y: PEG_TIP_Y + 0.75, z: 0 });
+      runSteps(sim, 240);
+
+      const snap = sim.getSnapshot();
+      expect(snap.placedCount).toBe(3);
+      expect(snap.rings[0].placedPeg).toBe(0);
+      expect(snap.rings[1].placedPeg).toBe(0);
+      expect(snap.rings[2].placedPeg).toBe(0);
+      expect(snap.rings[1].y).toBeGreaterThan(snap.rings[0].y + 0.14);
+      expect(snap.rings[2].y).toBeGreaterThan(snap.rings[1].y + 0.14);
+    } finally {
+      sim.dispose();
+    }
+  });
 });

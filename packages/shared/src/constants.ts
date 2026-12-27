@@ -155,12 +155,12 @@ export interface RingTransform {
 
 // Deterministic symmetric starting ring poses resting near the lower tank
 export const INITIAL_RING_POSES: ReadonlyArray<{ x: number; y: number; z: number }> = [
-  { x: -2.25, y: 0.52, z: -0.04 },
-  { x: -1.95, y: 1.02, z: 0.05 },
-  { x: -0.45, y: 0.58, z: 0.04 },
-  { x: 0.45, y: 0.58, z: -0.04 },
-  { x: 1.95, y: 1.02, z: -0.05 },
-  { x: 2.25, y: 0.52, z: 0.04 },
+  { x: -2.28, y: 0.56, z: -0.04 },
+  { x: -2.22, y: 1.06, z: 0.05 },
+  { x: -0.14, y: 0.48, z: 0.04 },
+  { x: 0.14, y: 0.96, z: -0.04 },
+  { x: 2.22, y: 1.06, z: -0.05 },
+  { x: 2.28, y: 0.56, z: 0.04 },
 ];
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

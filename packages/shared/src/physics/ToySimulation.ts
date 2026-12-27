@@ -29,6 +29,18 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 
 export type { RingTransform };
 
+// Rapier interaction groups: (membership << 16) | filter
+// Rings keep their genuine 12-capsule hollow torus against pegs/walls,
+// while colliding with other rings through a solid convex disc hull so
+// rings can stack and bounce naturally without ever threading or interlocking.
+const GROUP_WORLD = 1 << 0; // Chamber walls, ramps, pedestals, and pegs
+const GROUP_RING_TORUS = 1 << 1; // 12-capsule hollow torus (collides with world & pegs)
+const GROUP_RING_HULL = 1 << 2; // Solid convex roundCylinder hull (collides with other rings only)
+
+const COLLISION_WORLD = (GROUP_WORLD << 16) | GROUP_RING_TORUS;
+const COLLISION_RING_TORUS = (GROUP_RING_TORUS << 16) | GROUP_WORLD;
+const COLLISION_RING_HULL = (GROUP_RING_HULL << 16) | GROUP_RING_HULL;
+
 export interface SimulationSnapshot {
   elapsedMs: number;
   jetLeft: number;
@@ -157,7 +169,8 @@ export class ToySimulation {
       R.ColliderDesc.cuboid(CHAMBER.WIDTH / 2 + t, t / 2, CHAMBER.DEPTH / 2 + t)
         .setTranslation(0, CHAMBER.MIN_Y - t / 2, 0)
         .setFriction(0.22)
-        .setRestitution(0.22),
+        .setRestitution(0.22)
+        .setCollisionGroups(COLLISION_WORLD),
       staticBody
     );
 
@@ -166,7 +179,8 @@ export class ToySimulation {
       R.ColliderDesc.cuboid(CHAMBER.WIDTH / 2 + t, t / 2, CHAMBER.DEPTH / 2 + t)
         .setTranslation(0, CHAMBER.MAX_Y + t / 2, 0)
         .setFriction(0.15)
-        .setRestitution(0.25),
+        .setRestitution(0.25)
+        .setCollisionGroups(COLLISION_WORLD),
       staticBody
     );
 
@@ -176,7 +190,8 @@ export class ToySimulation {
         R.ColliderDesc.cuboid(t / 2, CHAMBER.HEIGHT / 2 + t, CHAMBER.DEPTH / 2 + t)
           .setTranslation(s * (CHAMBER.WIDTH / 2 + t / 2), CHAMBER.HEIGHT / 2, 0)
           .setFriction(0.15)
-          .setRestitution(0.28),
+          .setRestitution(0.28)
+          .setCollisionGroups(COLLISION_WORLD),
         staticBody
       );
     }
@@ -187,7 +202,8 @@ export class ToySimulation {
         R.ColliderDesc.cuboid(CHAMBER.WIDTH / 2 + t, CHAMBER.HEIGHT / 2 + t, t / 2)
           .setTranslation(0, CHAMBER.HEIGHT / 2, s * (CHAMBER.DEPTH / 2 + t / 2))
           .setFriction(0.08)
-          .setRestitution(0.20),
+          .setRestitution(0.20)
+          .setCollisionGroups(COLLISION_WORLD),
         staticBody
       );
     }
@@ -203,7 +219,8 @@ export class ToySimulation {
           .setTranslation(s * 2.55, 0.12, 0)
           .setRotation({ x: 0, y: 0, z: qz, w: qw })
           .setFriction(0.10)
-          .setRestitution(0.18),
+          .setRestitution(0.18)
+          .setCollisionGroups(COLLISION_WORLD),
         staticBody
       );
     }
@@ -218,7 +235,8 @@ export class ToySimulation {
           .setTranslation(s * 0.42, 0.08, 0)
           .setRotation({ x: 0, y: 0, z: qz, w: qw })
           .setFriction(0.10)
-          .setRestitution(0.18),
+          .setRestitution(0.18)
+          .setCollisionGroups(COLLISION_WORLD),
         staticBody
       );
     }
@@ -230,7 +248,8 @@ export class ToySimulation {
         R.ColliderDesc.cylinder(PEDESTAL_HEIGHT / 2, PEDESTAL_RADIUS * 0.92)
           .setTranslation(px, PEDESTAL_HEIGHT / 2, 0)
           .setFriction(0.45)
-          .setRestitution(0.12),
+          .setRestitution(0.12)
+          .setCollisionGroups(COLLISION_WORLD),
         staticBody
       );
 
@@ -243,7 +262,8 @@ export class ToySimulation {
         R.ColliderDesc.capsule(halfHeight, PEG_RADIUS)
           .setTranslation(px, centerY, 0)
           .setFriction(0.32)
-          .setRestitution(0.18),
+          .setRestitution(0.18)
+          .setCollisionGroups(COLLISION_WORLD),
         staticBody
       );
     }
@@ -275,10 +295,25 @@ export class ToySimulation {
           .setRotation(q)
           .setDensity(1.0)
           .setFriction(0.30)
-          .setRestitution(0.24);
+          .setRestitution(0.24)
+          .setCollisionGroups(COLLISION_RING_TORUS);
 
         this.world.createCollider(colDesc, body);
       }
+
+      // Solid convex disc matching the exact outer silhouette of the torus
+      // (outer radius = R_MID + R_TUBE = 0.540, half-height = R_TUBE = 0.115).
+      // Collides ONLY with other rings so rings stack and bounce realistically
+      // but can NEVER pass through each other's holes or become chain-linked.
+      const hullHalfH = 0.005;
+      const hullBorder = R_TUBE - hullHalfH;
+      const hullRadius = R_MID + hullHalfH;
+      const hullDesc = R.ColliderDesc.roundCylinder(hullHalfH, hullRadius, hullBorder)
+        .setDensity(0.0)
+        .setFriction(0.16)
+        .setRestitution(0.24)
+        .setCollisionGroups(COLLISION_RING_HULL);
+      this.world.createCollider(hullDesc, body);
 
       this.rings.push({
         index: i,
