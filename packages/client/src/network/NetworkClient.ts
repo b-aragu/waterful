@@ -30,6 +30,14 @@ const SESSION_KEY_CODE = 'waterful.reconnect.code';
 
 export type ServerHealthState = 'checking' | 'waking' | 'online' | 'offline';
 
+export interface ServerHealthSnapshot {
+  state: ServerHealthState;
+  activeRooms: number;
+  maxRooms: number;
+  playersOnline: number;
+  waitingPublicRooms: number;
+}
+
 let warnedMissingServerUrl = false;
 let lastWarmAt = 0;
 
@@ -93,22 +101,49 @@ export class NetworkClient {
     void fetch(`${resolveServerHttpUrl()}/health`, { method: 'GET', mode: 'cors' }).catch(() => {});
   }
 
-  async checkServerHealth(onStatus?: (state: ServerHealthState) => void): Promise<boolean> {
-    onStatus?.('checking');
+  async checkServerHealth(
+    onStatus?: (state: ServerHealthState) => void,
+    onSnapshot?: (snap: ServerHealthSnapshot) => void
+  ): Promise<boolean> {
+    const emit = (state: ServerHealthState, data?: Partial<ServerHealthSnapshot>) => {
+      onStatus?.(state);
+      onSnapshot?.({
+        state,
+        activeRooms: data?.activeRooms ?? 0,
+        maxRooms: data?.maxRooms ?? 40,
+        playersOnline: data?.playersOnline ?? 0,
+        waitingPublicRooms: data?.waitingPublicRooms ?? 0,
+      });
+    };
+
+    emit('checking');
     let wakingNotified = false;
     const wakingTimer = setTimeout(() => {
       wakingNotified = true;
-      onStatus?.('waking');
+      emit('waking');
     }, 3000);
 
-    const attempt = async (timeoutMs: number): Promise<boolean> => {
+    const attempt = async (timeoutMs: number): Promise<ServerHealthSnapshot | null> => {
       const controller = new AbortController();
       const t = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const res = await fetch(`${resolveServerHttpUrl()}/health`, { signal: controller.signal });
-        return res.ok;
+        if (!res.ok) return null;
+        const json = (await res.json().catch(() => ({}))) as Partial<{
+          activeRooms: number;
+          maxRooms: number;
+          playersOnline: number;
+          waitingPublicRooms: number;
+        }>;
+        return {
+          state: 'online',
+          activeRooms: typeof json.activeRooms === 'number' ? json.activeRooms : 0,
+          maxRooms: typeof json.maxRooms === 'number' && json.maxRooms > 0 ? json.maxRooms : 40,
+          playersOnline: typeof json.playersOnline === 'number' ? json.playersOnline : 0,
+          waitingPublicRooms: typeof json.waitingPublicRooms === 'number' ? json.waitingPublicRooms : 0,
+        };
       } catch {
-        return false;
+        return null;
       } finally {
         clearTimeout(t);
       }
@@ -117,17 +152,21 @@ export class NetworkClient {
     try {
       const ok1 = await attempt(22_000);
       if (ok1) {
-        onStatus?.('online');
+        emit('online', ok1);
         return true;
       }
       if (!wakingNotified) {
         wakingNotified = true;
-        onStatus?.('waking');
+        emit('waking');
       }
       await new Promise((r) => setTimeout(r, 2500));
       const ok2 = await attempt(22_000);
-      onStatus?.(ok2 ? 'online' : 'offline');
-      return ok2;
+      if (ok2) {
+        emit('online', ok2);
+        return true;
+      }
+      emit('offline');
+      return false;
     } finally {
       clearTimeout(wakingTimer);
     }
@@ -148,15 +187,42 @@ export class NetworkClient {
     return data;
   }
 
+  private normalizeJoinError(err: unknown, fallback: string): Error {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    if (/503|capacity/i.test(raw)) {
+      return new Error('Server is currently full. Try Play Solo or retry in a moment.');
+    }
+    if (/409|another tab|already in this match/i.test(raw)) {
+      return new Error('You are already in this match in another tab.');
+    }
+    if (/locked|maxclients|is full|already full/i.test(raw)) {
+      return new Error('This room just filled up (2/2 players).');
+    }
+    if (/not found|expired|does not exist|404/i.test(raw)) {
+      return new Error('Room not found or expired.');
+    }
+    if (/in progress|already started/i.test(raw)) {
+      return new Error('This match is already in progress.');
+    }
+    if (/failed to fetch|networkerror|websocket|econnrefused|load failed/i.test(raw)) {
+      return new Error('Cannot reach the game server right now. Check your connection or try Play Solo.');
+    }
+    return new Error(raw.trim() || fallback);
+  }
+
   async createPrivateMatch(options: JoinRoomOptions): Promise<Room<any, MatchState>> {
     await this.leaveInternal();
-    const room = await this.client.create<any, MatchState>(
-      ROOM_NAME,
-      { ...options, isPrivate: true },
-      MatchState
-    );
-    this.attachRoom(room);
-    return room;
+    try {
+      const room = await this.client.create<any, MatchState>(
+        ROOM_NAME,
+        { ...options, isPrivate: true },
+        MatchState
+      );
+      this.attachRoom(room);
+      return room;
+    } catch (err) {
+      throw this.normalizeJoinError(err, 'Could not create match.');
+    }
   }
 
   async joinByCode(rawCode: string, options: JoinRoomOptions): Promise<Room<any, MatchState>> {
@@ -165,32 +231,40 @@ export class NetworkClient {
       throw new Error('Please enter a valid 6-character room code.');
     }
 
-    const check = await this.checkRoomCode(code);
-    if (!check.exists) {
-      throw new Error(check.reason || 'Room not found or expired.');
-    }
-    if (check.full) {
-      throw new Error('This room is already full (2/2 players).');
-    }
-    if (!check.joinable) {
-      throw new Error(check.reason || 'This match is already in progress.');
-    }
+    try {
+      const check = await this.checkRoomCode(code);
+      if (!check.exists) {
+        throw new Error(check.reason || 'Room not found or expired.');
+      }
+      if (check.full) {
+        throw new Error('This room is already full (2/2 players).');
+      }
+      if (!check.joinable) {
+        throw new Error(check.reason || 'This match is already in progress.');
+      }
 
-    await this.leaveInternal();
-    const room = await this.client.joinById<any, MatchState>(code, options, MatchState);
-    this.attachRoom(room);
-    return room;
+      await this.leaveInternal();
+      const room = await this.client.joinById<any, MatchState>(code, options, MatchState);
+      this.attachRoom(room);
+      return room;
+    } catch (err) {
+      throw this.normalizeJoinError(err, 'Could not join room.');
+    }
   }
 
   async quickMatch(options: JoinRoomOptions): Promise<Room<any, MatchState>> {
     await this.leaveInternal();
-    const room = await this.client.joinOrCreate<any, MatchState>(
-      ROOM_NAME,
-      { ...options, isPrivate: false },
-      MatchState
-    );
-    this.attachRoom(room);
-    return room;
+    try {
+      const room = await this.client.joinOrCreate<any, MatchState>(
+        ROOM_NAME,
+        { ...options, isPrivate: false },
+        MatchState
+      );
+      this.attachRoom(room);
+      return room;
+    } catch (err) {
+      throw this.normalizeJoinError(err, 'Could not reach matchmaking server.');
+    }
   }
 
   async tryReconnectFromSession(): Promise<Room<any, MatchState> | null> {

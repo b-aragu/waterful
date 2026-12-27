@@ -1,13 +1,14 @@
 import { SHELL_THEMES } from '@waterful/shared/core';
 import { effectiveNickname, type PlayerIdentity } from '../identity.js';
 import type { OnlineViewSnapshot } from '../game/OnlineController.js';
-import type { ServerHealthState } from '../network/NetworkClient.js';
+import type { ServerHealthSnapshot, ServerHealthState } from '../network/NetworkClient.js';
 import { renderAvatarSvg } from './Avatar.js';
 import { ICONS } from './Icons.js';
 
 export interface OnlineHubProps {
   identity: PlayerIdentity;
   serverStatus: ServerHealthState;
+  healthSnap?: ServerHealthSnapshot;
   searching: boolean;
   error: string;
   prefillCode: string;
@@ -19,7 +20,38 @@ export interface OnlineHubProps {
   onJoinCode: (code: string) => void;
   onQuickMatch: () => void;
   onCancelSearch: () => void;
+  onPlaySolo?: () => void;
   onBack: () => void;
+}
+
+export function formatLiveActivityMarkup(snap?: ServerHealthSnapshot): { className: string; html: string } {
+  if (!snap || snap.state !== 'online') {
+    return { className: 'live-activity-bar is-hidden', html: '' };
+  }
+  const { activeRooms, maxRooms, playersOnline, waitingPublicRooms } = snap;
+  if (waitingPublicRooms > 0) {
+    const noun = waitingPublicRooms === 1 ? 'opponent' : 'opponents';
+    return {
+      className: 'live-activity-bar is-match',
+      html: `<span class="status-dot pulse"></span><span>${waitingPublicRooms} ${noun} waiting — instant Quick Match!</span>`,
+    };
+  }
+  if (activeRooms >= maxRooms) {
+    return {
+      className: 'live-activity-bar is-full',
+      html: `<span class="status-dot warn"></span><span>Server full (${activeRooms}/${maxRooms} rooms) — join an open code or play Solo</span>`,
+    };
+  }
+  if (playersOnline > 0) {
+    return {
+      className: 'live-activity-bar',
+      html: `<span class="activity-dot"></span><span>${playersOnline} online • ${activeRooms}/${maxRooms} rooms</span>`,
+    };
+  }
+  return {
+    className: 'live-activity-bar',
+    html: `<span class="activity-dot"></span><span>Server ready • ${activeRooms}/${maxRooms} rooms</span>`,
+  };
 }
 
 export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): void {
@@ -37,6 +69,10 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
       : props.serverStatus === 'offline'
       ? 'status-dot offline'
       : 'status-dot warn pulse';
+  const activity = formatLiveActivityMarkup(
+    props.serverStatus === 'online' ? props.healthSnap : undefined
+  );
+  const suggestSolo = Boolean(props.onPlaySolo) && /full|capacity|reach|expired|solo/i.test(props.error);
 
   container.innerHTML = `
     <div class="center-screen">
@@ -45,6 +81,8 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
           <h2>Online Battle</h2>
           <span class="badge-pill" id="hub-server-status"><span class="${dotClass}"></span>${statusLabel}</span>
         </div>
+
+        <div class="${activity.className}" id="hub-live-activity">${activity.html}</div>
 
         <div class="profile-row">
           ${renderAvatarSvg(props.identity.avatarSeed, 40)}
@@ -58,7 +96,14 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
           />
         </div>
 
-        ${props.error ? `<div class="error-banner" role="alert">${escapeHtml(props.error)}</div>` : ''}
+        ${
+          props.error
+            ? `<div class="error-banner" role="alert">
+                <span>${escapeHtml(props.error)}</span>
+                ${suggestSolo ? `<button type="button" class="error-banner-inline-btn" id="btn-hub-solo">Play Solo</button>` : ''}
+              </div>`
+            : ''
+        }
 
         ${
           props.searching
@@ -121,6 +166,7 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
   container.querySelector('#btn-quick-match')?.addEventListener('click', props.onQuickMatch);
   container.querySelector('#btn-create-private')?.addEventListener('click', props.onCreatePrivate);
   container.querySelector('#btn-cancel-search')?.addEventListener('click', props.onCancelSearch);
+  container.querySelector('#btn-hub-solo')?.addEventListener('click', () => props.onPlaySolo?.());
   container.querySelector('#btn-hub-back')?.addEventListener('click', props.onBack);
 
   container.querySelector('#join-form')?.addEventListener('submit', (e) => {
@@ -132,6 +178,8 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
 export interface LobbyProps {
   snap: OnlineViewSnapshot;
   mySessionId: string;
+  showWaitingNudge?: boolean;
+  onPlaySolo?: () => void;
   onToggleReady: () => void;
   onCopyCode: () => void;
   onCopyLink: () => void;
@@ -221,6 +269,27 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
           First to settle all <b>${snap.targetRings} rings</b> onto the pegs wins! Both players have identical physics and must tap Ready to start.
         </p>
 
+        ${
+          isWaiting && props.showWaitingNudge
+            ? `
+            <div class="waiting-nudge" id="lobby-waiting-nudge" role="status">
+              <div class="waiting-nudge-text">
+                ${
+                  !snap.isPrivate
+                    ? 'No public opponents online yet. Share this invite link with a friend, or practice in Solo!'
+                    : 'Still waiting for your friend? Share the link above, or warm up in Solo mode.'
+                }
+              </div>
+              ${
+                props.onPlaySolo
+                  ? `<button class="btn btn-secondary btn-sm" id="btn-nudge-solo">Play Solo</button>`
+                  : ''
+              }
+            </div>
+          `
+            : ''
+        }
+
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
           <button
             class="btn ${me?.ready ? 'btn-ghost' : 'btn-success'} btn-lg"
@@ -239,6 +308,7 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
   container.querySelector('#btn-copy-link')?.addEventListener('click', props.onCopyLink);
   container.querySelector('#btn-share-link')?.addEventListener('click', () => props.onShareLink?.());
   container.querySelector('#btn-ready')?.addEventListener('click', props.onToggleReady);
+  container.querySelector('#btn-nudge-solo')?.addEventListener('click', () => props.onPlaySolo?.());
   container.querySelector('#btn-leave-lobby')?.addEventListener('click', props.onLeave);
 }
 

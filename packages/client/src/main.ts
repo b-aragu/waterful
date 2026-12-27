@@ -1,5 +1,6 @@
 import './styles.css';
 import {
+  CLOSE_CODE_ROOM_EXPIRED,
   INITIAL_RING_POSES,
   PHYSICS_PRESETS,
   RING_COUNT,
@@ -20,11 +21,16 @@ import {
   saveIdentity,
   type PlayerIdentity,
 } from './identity.js';
-import { NetworkClient, type ConnectionStatus, type ServerHealthState } from './network/NetworkClient.js';
+import {
+  NetworkClient,
+  type ConnectionStatus,
+  type ServerHealthSnapshot,
+  type ServerHealthState,
+} from './network/NetworkClient.js';
 import { StageRenderer, type StagePerfStats } from './render/StageRenderer.js';
 import { showAudioSettingsModal } from './ui/AudioSettingsModal.js';
 import { GameHudView } from './ui/GameHud.js';
-import { renderMatchLobby, renderOnlineHub } from './ui/LobbyScreen.js';
+import { formatLiveActivityMarkup, renderMatchLobby, renderOnlineHub } from './ui/LobbyScreen.js';
 import { renderMenuScreen } from './ui/MenuScreen.js';
 import { showForfeitConfirmModal, showPauseModal, showResultsModal } from './ui/ResultsOverlay.js';
 
@@ -84,6 +90,17 @@ class WaterfulApp {
   private screen: AppScreen = 'menu';
   private soloDifficulty: DifficultyId = 'classic';
   private serverStatus: ServerHealthState = 'checking';
+  private serverHealth: ServerHealthSnapshot = {
+    state: 'checking',
+    activeRooms: 0,
+    maxRooms: 40,
+    playersOnline: 0,
+    waitingPublicRooms: 0,
+  };
+  private hubPollTimer: ReturnType<typeof setInterval> | null = null;
+  private waitingSinceMs = 0;
+  private waitingNudgeShown = false;
+  private waitingNudgeTimer: ReturnType<typeof setTimeout> | null = null;
   private hubError = '';
   private hubBusy = false;
   private hubBusyAction: 'create' | 'join' | 'quick' | null = null;
@@ -194,13 +211,17 @@ class WaterfulApp {
       },
       onLeaveFinal: (code) => {
         if (this.screen === 'online_lobby' || this.screen === 'online_game') {
+          this.clearWaitingNudge();
           this.clearModal();
           this.resetAllPumpSources();
           this.hubSearching = false;
           this.hubBusy = false;
           this.hubBusyAction = null;
+          this.updateUrl('/');
           this.hubError =
-            code === 1006 || code === 1012 || code === 1013
+            code === CLOSE_CODE_ROOM_EXPIRED
+              ? 'Room expired after inactivity with no opponent. Create a new match or try Play Solo!'
+              : code === 1006 || code === 1012 || code === 1013
               ? 'Connection lost or server restarted. Please try again.'
               : 'Disconnected from match room.';
           this.goOnlineHub();
@@ -329,6 +350,8 @@ class WaterfulApp {
   }
 
   private goMenu(): void {
+    this.stopHubPoll();
+    this.clearWaitingNudge();
     this.clearModal();
     this.closeAudioSettings();
     this.solo.dispose();
@@ -387,6 +410,8 @@ class WaterfulApp {
 
   private async startSolo(difficulty: DifficultyId): Promise<void> {
     if (this.soloLoading) return;
+    this.stopHubPoll();
+    this.clearWaitingNudge();
     if (!this.solo.isPhysicsLoaded()) {
       this.soloLoading = true;
       if (this.screen === 'menu') this.renderMenu();
@@ -464,7 +489,43 @@ class WaterfulApp {
     await this.solo.start(difficulty);
   }
 
+  private stopHubPoll(): void {
+    if (this.hubPollTimer) {
+      clearInterval(this.hubPollTimer);
+      this.hubPollTimer = null;
+    }
+  }
+
+  private startHubPoll(): void {
+    this.stopHubPoll();
+    const run = () => {
+      if (this.screen !== 'online_hub' || document.hidden) return;
+      void this.net.checkServerHealth(
+        (status) => {
+          this.serverStatus = status;
+          this.updateHubStatusBadge();
+        },
+        (snap) => {
+          this.serverHealth = snap;
+          this.updateHubStatusBadge();
+        }
+      );
+    };
+    run();
+    this.hubPollTimer = setInterval(run, 15_000);
+  }
+
+  private clearWaitingNudge(): void {
+    this.waitingSinceMs = 0;
+    this.waitingNudgeShown = false;
+    if (this.waitingNudgeTimer) {
+      clearTimeout(this.waitingNudgeTimer);
+      this.waitingNudgeTimer = null;
+    }
+  }
+
   private goOnlineHub(): void {
+    this.clearWaitingNudge();
     this.clearModal();
     this.closeAudioSettings();
     this.resetAllPumpSources();
@@ -474,36 +535,44 @@ class WaterfulApp {
     this.stage.setMode('hero');
     trackEvent('online_hub_open');
     this.renderHub();
-    void this.net.checkServerHealth((status) => {
-      this.serverStatus = status;
-      this.updateHubStatusBadge();
-    });
+    this.startHubPoll();
   }
 
   private updateHubStatusBadge(): void {
+    if (this.screen !== 'online_hub') return;
     const badge = this.uiLayer.querySelector('#hub-server-status');
-    if (!badge || this.screen !== 'online_hub') return;
-    const label =
-      this.serverStatus === 'checking'
-        ? 'Checking server...'
-        : this.serverStatus === 'waking'
-        ? 'Waking server...'
-        : this.serverStatus === 'online'
-        ? 'Server online'
-        : 'Server unreachable';
-    const dotClass =
-      this.serverStatus === 'online'
-        ? 'status-dot'
-        : this.serverStatus === 'offline'
-        ? 'status-dot offline'
-        : 'status-dot warn pulse';
-    badge.innerHTML = `<span class="${dotClass}"></span>${label}`;
+    if (badge) {
+      const label =
+        this.serverStatus === 'checking'
+          ? 'Checking server...'
+          : this.serverStatus === 'waking'
+          ? 'Waking server...'
+          : this.serverStatus === 'online'
+          ? 'Server online'
+          : 'Server unreachable';
+      const dotClass =
+        this.serverStatus === 'online'
+          ? 'status-dot'
+          : this.serverStatus === 'offline'
+          ? 'status-dot offline'
+          : 'status-dot warn pulse';
+      badge.innerHTML = `<span class="${dotClass}"></span>${label}`;
+    }
+    const activityEl = this.uiLayer.querySelector('#hub-live-activity');
+    if (activityEl) {
+      const activity = formatLiveActivityMarkup(
+        this.serverStatus === 'online' ? this.serverHealth : undefined
+      );
+      activityEl.className = activity.className;
+      activityEl.innerHTML = activity.html;
+    }
   }
 
   private renderHub(): void {
     renderOnlineHub(this.uiLayer, {
       identity: this.identity,
       serverStatus: this.serverStatus,
+      healthSnap: this.serverHealth,
       searching: this.hubSearching,
       error: this.hubError,
       prefillCode: this.prefillCode,
@@ -520,6 +589,12 @@ class WaterfulApp {
       onJoinCode: (code) => void this.handleJoinCode(code),
       onQuickMatch: () => void this.handleQuickMatch(),
       onCancelSearch: () => void this.handleCancelSearch(),
+      onPlaySolo: () => {
+        this.sound.unlock();
+        void this.net.leave();
+        this.updateUrl('/');
+        void this.startSolo(this.soloDifficulty);
+      },
       onBack: () => {
         void this.net.leave();
         this.goMenu();
@@ -620,13 +695,30 @@ class WaterfulApp {
 
   private handleOnlineView(view: OnlineViewSnapshot): void {
     if (view.phase === 'waiting' || view.phase === 'lobby') {
+      this.stopHubPoll();
       this.clearModal();
       this.hud.unmount();
       this.screen = 'online_lobby';
       this.stage.setMode('hero');
+      if (view.phase === 'waiting' && !view.opponent) {
+        if (!this.waitingSinceMs) {
+          this.waitingSinceMs = Date.now();
+          this.waitingNudgeTimer = setTimeout(() => {
+            if (this.screen === 'online_lobby' && this.lastOnlineSnap && !this.lastOnlineSnap.opponent) {
+              this.waitingNudgeShown = true;
+              this.renderLobby(this.lastOnlineSnap);
+            }
+          }, 25_000);
+        }
+      } else {
+        this.clearWaitingNudge();
+      }
       this.renderLobby(view);
       return;
     }
+
+    this.stopHubPoll();
+    this.clearWaitingNudge();
 
     if (this.screen !== 'online_game') {
       this.screen = 'online_game';
@@ -731,6 +823,13 @@ class WaterfulApp {
       snap: view,
       mySessionId: this.net.getSessionId(),
       copiedHint: this.lobbyCopiedHint,
+      showWaitingNudge: this.waitingNudgeShown,
+      onPlaySolo: () => {
+        this.sound.unlock();
+        void this.net.leave();
+        this.updateUrl('/');
+        void this.startSolo(this.soloDifficulty);
+      },
       onToggleReady: () => {
         const now = Date.now();
         if (now - this.lastReadyClickAt < 300) return;
@@ -756,6 +855,7 @@ class WaterfulApp {
       },
       onLeave: () => {
         void this.net.leave();
+        this.updateUrl('/');
         this.goOnlineHub();
       },
     });
@@ -1146,6 +1246,8 @@ class WaterfulApp {
 
   dispose(): void {
     cancelAnimationFrame(this.rafId);
+    this.stopHubPoll();
+    this.clearWaitingNudge();
     this.sound.dispose();
     this.solo.dispose();
     this.stage.dispose();

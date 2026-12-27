@@ -1,5 +1,6 @@
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import {
+  CLOSE_CODE_ROOM_EXPIRED,
   COUNTDOWN_SEC,
   FINISHED_ROOM_TTL_MS,
   FIXED_DT,
@@ -31,6 +32,11 @@ function getServerTargetRings(): number {
   const raw = Number(process.env.WATERFUL_TARGET_RINGS);
   if (Number.isInteger(raw) && raw >= 1 && raw <= RING_COUNT) return raw;
   return RING_COUNT;
+}
+
+function getTtlMs(envName: 'WAITING_ROOM_TTL_MS' | 'FINISHED_ROOM_TTL_MS', fallback: number): number {
+  const raw = Number(process.env[envName]);
+  return Number.isFinite(raw) && raw >= 200 ? raw : fallback;
 }
 
 export const serverStats = {
@@ -117,7 +123,7 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
     });
 
     this.registerMessageHandlers();
-    this.armIdleTtl(WAITING_ROOM_TTL_MS);
+    this.armIdleTtl(getTtlMs('WAITING_ROOM_TTL_MS', WAITING_ROOM_TTL_MS));
 
     logEvent(this.roomId, 'room_created', { isPrivate, targetRings: this.targetRings });
   }
@@ -254,7 +260,7 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
       this.broadcast(MSG.NOTICE, notice, { except: client });
     } else {
       this.state.phase = 'waiting';
-      this.armIdleTtl(WAITING_ROOM_TTL_MS);
+      this.armIdleTtl(getTtlMs('WAITING_ROOM_TTL_MS', WAITING_ROOM_TTL_MS));
     }
 
     roomRegistry.update(this.roomCode, { phase: this.state.phase, playerCount: count });
@@ -336,7 +342,7 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
         this.state.phase = 'waiting';
         void this.unlock();
         this.setMetadata({ roomCode: this.roomCode, isPrivate: this.state.isPrivate, phase: 'waiting' });
-        this.armIdleTtl(WAITING_ROOM_TTL_MS);
+        this.armIdleTtl(getTtlMs('WAITING_ROOM_TTL_MS', WAITING_ROOM_TTL_MS));
       }
     }
     roomRegistry.update(this.roomCode, {
@@ -523,7 +529,7 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
 
     this.setMetadata({ roomCode: this.roomCode, isPrivate: this.state.isPrivate, phase: 'finished' });
     roomRegistry.update(this.roomCode, { phase: 'finished', playerCount: this.state.players.size });
-    this.armIdleTtl(FINISHED_ROOM_TTL_MS);
+    this.armIdleTtl(getTtlMs('FINISHED_ROOM_TTL_MS', FINISHED_ROOM_TTL_MS));
 
     logEvent(this.roomId, 'match_finished', {
       winnerSessionId,
@@ -556,8 +562,16 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
   private armIdleTtl(ms: number): void {
     this.clearIdleTtl();
     this.ttlTimer = setTimeout(() => {
+      const notice: NoticeEvent = {
+        kind: 'warning',
+        message:
+          this.state.phase === 'finished'
+            ? 'Match room closed after inactivity.'
+            : 'Room expired after inactivity with no opponent.',
+      };
+      this.broadcast(MSG.NOTICE, notice);
       logEvent(this.roomId, 'room_ttl_expired');
-      void this.disconnect();
+      void this.disconnect(CLOSE_CODE_ROOM_EXPIRED);
     }, ms);
   }
 

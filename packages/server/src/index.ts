@@ -51,7 +51,6 @@ export async function createWaterfulServer(options?: {
   const port = options?.port ?? Number(process.env.PORT || 2567);
   const host = options?.host ?? (process.env.HOST || '0.0.0.0');
   const origins = buildAllowedOrigins();
-  const maxRooms = getMaxRooms();
 
   matchMaker.controller.standardHttpStatus = true;
   matchMaker.controller.getCorsHeaders = (headers: Headers): Record<string, string> => {
@@ -80,12 +79,17 @@ export async function createWaterfulServer(options?: {
 
   app.get('/health', (_req, res) => {
     const mem = process.memoryUsage();
+    const currentMaxRooms = getMaxRooms();
+    const stats = roomRegistry.getStats();
     res.json({
       status: 'ok',
       version: GAME_VERSION,
       uptimeSec: Math.round(process.uptime()),
-      activeRooms: roomRegistry.size(),
-      maxRooms,
+      activeRooms: stats.activeRooms,
+      maxRooms: currentMaxRooms,
+      playersOnline: stats.playersOnline,
+      waitingPublicRooms: stats.waitingPublicRooms,
+      maxPlayers: currentMaxRooms * 2,
       totalMatchesStarted: serverStats.totalMatchesStarted,
       totalMatchesCompleted: serverStats.totalMatchesCompleted,
       memoryRssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,

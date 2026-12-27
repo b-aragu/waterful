@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { matchMaker } from '@colyseus/core';
 import { Client, type Room } from '@colyseus/sdk';
-import { MatchState, MSG, ROOM_NAME } from '@waterful/shared';
+import { CLOSE_CODE_ROOM_EXPIRED, MatchState, MSG, ROOM_NAME } from '@waterful/shared';
 import { createWaterfulServer, type WaterfulServerHandle } from '../index.js';
 import { roomRegistry } from '../roomCodes.js';
 import type { WaterfulRoom } from './WaterfulRoom.js';
@@ -383,6 +383,154 @@ describe('WaterfulRoom Authoritative Multiplayer Integration', () => {
     } finally {
       if (roomA) await roomA.leave(true).catch(() => {});
       if (roomB) await roomB.leave(true).catch(() => {});
+    }
+  }, 15000);
+
+  it('3-player concurrent join race on the same room code admits exactly 2 players', async () => {
+    const c1 = new Client(wsUrl);
+    const c2 = new Client(wsUrl);
+    const c3 = new Client(wsUrl);
+    let r1: Room<any, MatchState> | null = null;
+    const winners: Room<any, MatchState>[] = [];
+    try {
+      r1 = await c1.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: true, nickname: 'HostRace', playerId: 'race-1' },
+        MatchState
+      );
+      await waitFor(() => r1?.state?.roomCode);
+      const code = r1.state.roomCode;
+
+      const [res2, res3] = await Promise.allSettled([
+        c2.joinById<any, MatchState>(code, { nickname: 'Joiner2', playerId: 'race-2' }, MatchState),
+        c3.joinById<any, MatchState>(code, { nickname: 'Joiner3', playerId: 'race-3' }, MatchState),
+      ]);
+
+      const fulfilled = [res2, res3].filter(
+        (r): r is PromiseFulfilledResult<Room<any, MatchState>> => r.status === 'fulfilled'
+      );
+      const rejected = [res2, res3].filter((r) => r.status === 'rejected');
+
+      for (const f of fulfilled) winners.push(f.value);
+      expect(fulfilled.length).toBe(1);
+      expect(rejected.length).toBe(1);
+
+      await waitFor(() => r1!.state.players.size === 2 && r1!.state.phase === 'lobby');
+      const lookup = (await fetch(`${baseUrl}/api/rooms/${code}?quiet=1`).then((r) => r.json())) as {
+        full: boolean;
+        joinable: boolean;
+        playerCount: number;
+      };
+      expect(lookup.playerCount).toBe(2);
+      expect(lookup.full).toBe(true);
+      expect(lookup.joinable).toBe(false);
+    } finally {
+      if (r1) await r1.leave(true).catch(() => {});
+      for (const w of winners) await w.leave(true).catch(() => {});
+    }
+  }, 15000);
+
+  it('idle waiting room expires cleanly via TTL with notice and CLOSE_CODE_ROOM_EXPIRED', async () => {
+    const prevTtl = process.env.WAITING_ROOM_TTL_MS;
+    process.env.WAITING_ROOM_TTL_MS = '350';
+    const client = new Client(wsUrl);
+    let room: Room<any, MatchState> | null = null;
+    try {
+      room = await client.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: true, nickname: 'LonelyPlayer', playerId: 'ttl-player-1' },
+        MatchState
+      );
+      const notices: string[] = [];
+      let leaveCode: number | null = null;
+      room.onMessage(MSG.NOTICE, (evt: { message: string }) => {
+        notices.push(evt.message);
+      });
+      room.onLeave((code) => {
+        leaveCode = code;
+      });
+      await waitFor(() => room?.state?.roomCode);
+      const code = room.state.roomCode;
+
+      await waitFor(() => leaveCode !== null, 3000, 25);
+      expect(leaveCode).toBe(CLOSE_CODE_ROOM_EXPIRED);
+      expect(notices.some((m) => /expired|inactivity/i.test(m))).toBe(true);
+
+      await waitFor(() => !roomRegistry.get(code), 3000, 25);
+      const lookup = (await fetch(`${baseUrl}/api/rooms/${code}?quiet=1`).then((r) => r.json())) as {
+        exists: boolean;
+      };
+      expect(lookup.exists).toBe(false);
+      room = null;
+    } finally {
+      if (prevTtl === undefined) delete process.env.WAITING_ROOM_TTL_MS;
+      else process.env.WAITING_ROOM_TTL_MS = prevTtl;
+      if (room) await room.leave(true).catch(() => {});
+    }
+  }, 15000);
+
+  it('enforces MAX_ROOMS capacity limit (503) cleanly and recovers when a room disposes', async () => {
+    const prevMax = process.env.MAX_ROOMS;
+    process.env.MAX_ROOMS = '2';
+    const c1 = new Client(wsUrl);
+    const c2 = new Client(wsUrl);
+    const c3 = new Client(wsUrl);
+    let r1: Room<any, MatchState> | null = null;
+    let r2: Room<any, MatchState> | null = null;
+    let r3: Room<any, MatchState> | null = null;
+    try {
+      r1 = await c1.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: false, nickname: 'Cap1', playerId: 'cap-1' },
+        MatchState
+      );
+      r2 = await c2.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: true, nickname: 'Cap2', playerId: 'cap-2' },
+        MatchState
+      );
+      await waitFor(() => r1?.state?.roomCode && r2?.state?.roomCode);
+
+      const healthFull = (await fetch(`${baseUrl}/health`).then((r) => r.json())) as {
+        activeRooms: number;
+        maxRooms: number;
+        playersOnline: number;
+        waitingPublicRooms: number;
+        maxPlayers: number;
+      };
+      expect(healthFull.activeRooms).toBe(2);
+      expect(healthFull.maxRooms).toBe(2);
+      expect(healthFull.playersOnline).toBe(2);
+      expect(healthFull.waitingPublicRooms).toBe(1);
+      expect(healthFull.maxPlayers).toBe(4);
+
+      await expect(
+        c3.create<any, MatchState>(
+          ROOM_NAME,
+          { isPrivate: true, nickname: 'Cap3', playerId: 'cap-3' },
+          MatchState
+        )
+      ).rejects.toThrow();
+
+      // Existing rooms stay healthy; freeing one room allows new creation
+      const code1 = r1.state.roomCode;
+      await r1.leave(true);
+      r1 = null;
+      await waitFor(() => !roomRegistry.get(code1), 3000, 25);
+
+      r3 = await c3.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: true, nickname: 'Cap3Retry', playerId: 'cap-3' },
+        MatchState
+      );
+      await waitFor(() => r3?.state?.roomCode);
+      expect(roomRegistry.size()).toBe(2);
+    } finally {
+      if (prevMax === undefined) delete process.env.MAX_ROOMS;
+      else process.env.MAX_ROOMS = prevMax;
+      if (r1) await r1.leave(true).catch(() => {});
+      if (r2) await r2.leave(true).catch(() => {});
+      if (r3) await r3.leave(true).catch(() => {});
     }
   }, 15000);
 });

@@ -14,6 +14,7 @@ import { SnapshotBuffer } from './SnapshotBuffer.js';
 
 export interface OnlineViewSnapshot {
   roomCode: string;
+  isPrivate: boolean;
   phase: MatchPhase;
   countdownValue: number;
   elapsedMs: number;
@@ -150,6 +151,7 @@ export class OnlineController {
 
     return {
       roomCode: state.roomCode,
+      isPrivate: Boolean(state.isPrivate),
       phase: state.phase,
       countdownValue: state.countdownValue,
       elapsedMs: state.elapsedMs,
@@ -216,6 +218,7 @@ export class OnlineController {
     opponentPlaced: number;
     phase: string;
     roomCode: string;
+    isPrivate: boolean;
     winnerSessionId: string;
     winReason: string;
   } {
@@ -244,6 +247,7 @@ export class OnlineController {
       opponentPlaced: opponent?.placedCount ?? 0,
       phase: state?.phase ?? 'idle',
       roomCode: state?.roomCode ?? '',
+      isPrivate: state ? Boolean(state.isPrivate) : true,
       winnerSessionId: state?.winnerSessionId ?? '',
       winReason: state?.winReason ?? '',
     };

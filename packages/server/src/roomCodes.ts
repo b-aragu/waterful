@@ -47,6 +47,22 @@ class RoomCodeRegistry {
     return this.entries.size;
   }
 
+  getStats(): { activeRooms: number; playersOnline: number; waitingPublicRooms: number } {
+    let playersOnline = 0;
+    let waitingPublicRooms = 0;
+    for (const entry of this.entries.values()) {
+      playersOnline += entry.playerCount;
+      if (!entry.isPrivate && entry.phase === 'waiting' && entry.playerCount < entry.maxClients) {
+        waitingPublicRooms++;
+      }
+    }
+    return {
+      activeRooms: this.entries.size,
+      playersOnline,
+      waitingPublicRooms,
+    };
+  }
+
   clear(): void {
     this.entries.clear();
   }

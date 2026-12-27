@@ -56,6 +56,7 @@ export const FIXED_DT = 1 / 60;
 export const SERVER_PATCH_RATE_MS = 1000 / 30; // 30 Hz authoritative delta snapshots
 export const COUNTDOWN_SEC = 3;
 export const RECONNECT_GRACE_SEC = 25;
+export const CLOSE_CODE_ROOM_EXPIRED = 4008;
 export const WAITING_ROOM_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const FINISHED_ROOM_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
