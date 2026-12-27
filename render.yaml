@@ -17,6 +17,6 @@ services:
       - key: MAX_ROOMS
         value: "40"
       - key: CORS_ORIGIN
-        sync: false
+        value: https://waterful.pages.dev
       - key: PUBLIC_CLIENT_URL
-        sync: false
+        value: https://waterful.pages.dev
