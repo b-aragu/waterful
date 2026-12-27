@@ -56,6 +56,17 @@ docker run -d -p 2567:2567 \
 
 ## 3. Deploy the Frontend Client
 
+### Cloudflare Pages *(Active Staging — GitHub-Connected)*
+- **Live URL**: `https://waterful.pages.dev`
+- **Repository**: `b-aragu/waterful` (`main` branch auto-deploys)
+- **Build command**: `pnpm --filter @waterful/shared build && pnpm --filter @waterful/client build`
+- **Build output directory**: `packages/client/dist`
+- **Env vars**:
+  - `NODE_VERSION=22`
+  - `PNPM_VERSION=12.3.4`
+  - `VITE_SERVER_URL=https://waterful-server.onrender.com`
+- Cache headers live in `packages/client/public/_headers`. SPA routing for `/play/:code` works natively on Cloudflare Pages (no `_redirects` file needed).
+
 ### Netlify (`packages/client/netlify.toml`)
 - Base directory: `packages/client`
 - Build command: `pnpm --filter @waterful/shared build && pnpm --filter @waterful/client build`

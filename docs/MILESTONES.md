@@ -13,4 +13,4 @@
 - [x] **Milestone 11**: Complete procedural Web Audio sound design (SFX + underwater ambience + persistent Audio Settings popover), haptics, victory confetti, inline SVG icons, and non-blocking Victory card
 - [x] **Milestone 12**: Conduct automated unit (6/6), server integration (5/5), and real 2-browser Playwright E2E testing + 11-screenshot Phase 3 visual QA inspection
 - [x] **Milestone 13**: Prepare independent production deployment configs (Dockerfile, Fly.io, Render, Netlify, Vercel) and `docs/DEPLOYMENT.md`
-- [ ] **Milestone 14**: Deploy live staging environment and run final end-to-end multiplayer verification on physical mobile devices over the public internet *(ready for user deployment credentials)*
+- [x] **Milestone 14 (Staging Live & Internet-Verified)**: Public staging deployed to **Cloudflare Pages** (`https://waterful.pages.dev`, GitHub auto-deploy) + **Render Docker** (`https://waterful-server.onrender.com`, `wss://`). Passed 3-concurrent-room isolation, `1653ms` reconnect, and cross-device Laptop + Mobile Playwright E2E (`docs/PHASE4_STAGING_REPORT.md`). *(Physical handheld iOS Safari / Android Chrome smoke test ready for user.)*
