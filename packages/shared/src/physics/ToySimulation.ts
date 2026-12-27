@@ -1,6 +1,7 @@
 import {
   CHAMBER,
   FIXED_DT,
+  INITIAL_RING_POSES,
   MAX_STACK_PER_PEG,
   NOZZLE_X,
   PEDESTAL_HEIGHT,
@@ -20,21 +21,13 @@ import {
   STACK_SPACING_Y,
   type DifficultyId,
   type PhysicsPreset,
+  type RingTransform,
 } from '../constants.js';
 import { SeededRng } from '../rng.js';
 import { getRapier } from './rapier.js';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
-export interface RingTransform {
-  x: number;
-  y: number;
-  z: number;
-  qx: number;
-  qy: number;
-  qz: number;
-  qw: number;
-  placedPeg: number; // -1 if free, 0 or 1 if settled on peg
-}
+export type { RingTransform };
 
 export interface SimulationSnapshot {
   elapsedMs: number;
@@ -133,14 +126,7 @@ export class ToySimulation {
   private disposed = false;
 
   // Deterministic symmetric starting ring poses resting near the lower tank
-  static readonly INITIAL_RING_POSES: ReadonlyArray<{ x: number; y: number; z: number }> = [
-    { x: -2.25, y: 0.52, z: -0.04 },
-    { x: -1.95, y: 1.02, z: 0.05 },
-    { x: -0.45, y: 0.58, z: 0.04 },
-    { x: 0.45, y: 0.58, z: -0.04 },
-    { x: 1.95, y: 1.02, z: -0.05 },
-    { x: 2.25, y: 0.52, z: 0.04 },
-  ];
+  static readonly INITIAL_RING_POSES = INITIAL_RING_POSES;
 
   constructor(options: {
     seed?: number;

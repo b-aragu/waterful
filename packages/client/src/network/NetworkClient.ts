@@ -11,7 +11,7 @@ import {
   type PumpSide,
   type RingPlacedEvent,
   type RoomLookupResponse,
-} from '@waterful/shared';
+} from '@waterful/shared/core';
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'disconnected' | 'idle';
 
@@ -143,7 +143,7 @@ export class NetworkClient {
         reason: 'Room codes are 6 letters/numbers.',
       };
     }
-    const res = await fetch(`${resolveServerHttpUrl()}/api/rooms/${encodeURIComponent(code)}`);
+    const res = await fetch(`${resolveServerHttpUrl()}/api/rooms/${encodeURIComponent(code)}?quiet=1`);
     const data = (await res.json()) as RoomLookupResponse;
     return data;
   }

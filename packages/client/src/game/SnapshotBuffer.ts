@@ -1,4 +1,4 @@
-import type { RingTransform } from '@waterful/shared';
+import type { RingTransform } from '@waterful/shared/core';
 
 interface BufferedFrame {
   timeMs: number;

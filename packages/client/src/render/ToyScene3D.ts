@@ -15,7 +15,7 @@ import {
   RING_COUNT,
   SHELL_THEMES,
   type RingTransform,
-} from '@waterful/shared';
+} from '@waterful/shared/core';
 import type { QualityTier } from './AquaticWorld3D.js';
 import {
   createAcrylicGlassMaterial,
@@ -194,16 +194,16 @@ export class ToyScene3D {
 
     this.casingMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(pal.shell),
-      roughness: 0.24,
+      roughness: 0.22,
       roughnessMap,
       normalMap,
       normalScale: new THREE.Vector2(0.065, 0.065),
       metalness: 0.02,
       ior: 1.52,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.14,
-      reflectivity: 0.78,
-      envMapIntensity: 0.52,
+      clearcoat: 0.94,
+      clearcoatRoughness: 0.11,
+      reflectivity: 0.84,
+      envMapIntensity: 0.58,
     });
 
     this.trimMat = new THREE.MeshPhysicalMaterial({
@@ -937,6 +937,9 @@ export class ToyScene3D {
     if (pressed && !was) {
       this.recoilY = Math.min(0.08, this.recoilY + 0.055);
       this.spawnShockwave(side);
+      if (this.isHeroIdle) {
+        this.jetValues[side] = Math.max(this.jetValues[side], 0.95);
+      }
     }
   }
 
@@ -1015,6 +1018,16 @@ export class ToyScene3D {
       this.root.rotation.y += (targetRotY - this.root.rotation.y) * Math.min(1, dt * 6);
       this.root.rotation.x += (targetRotX - this.root.rotation.x) * Math.min(1, dt * 6);
       this.root.position.y = this.recoilY;
+    }
+
+    // Gentle living decay on hero menu jets after clicking the 3D domes directly
+    if (this.isHeroIdle) {
+      const idleFloor = [0.22, 0.14];
+      for (let s = 0; s < 2; s++) {
+        if (this.jetValues[s] > idleFloor[s]) {
+          this.jetValues[s] = Math.max(idleFloor[s], this.jetValues[s] * Math.exp(-2.1 * dt));
+        }
+      }
     }
 
     const jL = this.jetValues[0];

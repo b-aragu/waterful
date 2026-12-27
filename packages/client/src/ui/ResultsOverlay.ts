@@ -1,4 +1,4 @@
-import { formatTime } from '@waterful/shared';
+import { formatTime } from '@waterful/shared/core';
 import { ICONS } from './Icons.js';
 
 export interface ResultsModalProps {
@@ -99,9 +99,12 @@ export function showPauseModal(
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop interactive';
   backdrop.id = 'pause-modal';
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-labelledby', 'pause-title');
   backdrop.innerHTML = `
     <div class="card modal-card">
-      <h2>Paused</h2>
+      <h2 id="pause-title">Paused</h2>
       <p style="font-size:14px;color:var(--ink-muted);">Take a breath — the rings will wait.</p>
       <div class="modal-actions">
         <button class="btn btn-primary" id="pause-resume">${ICONS.play} Resume</button>
@@ -111,9 +114,14 @@ export function showPauseModal(
     </div>
   `;
   container.appendChild(backdrop);
-  backdrop.querySelector('#pause-resume')?.addEventListener('click', onResume);
+  const resumeBtn = backdrop.querySelector<HTMLButtonElement>('#pause-resume');
+  resumeBtn?.addEventListener('click', onResume);
   backdrop.querySelector('#pause-restart')?.addEventListener('click', onRestart);
   backdrop.querySelector('#pause-menu')?.addEventListener('click', onMenu);
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) onResume();
+  });
+  queueMicrotask(() => resumeBtn?.focus());
   return () => backdrop.remove();
 }
 
@@ -125,9 +133,12 @@ export function showForfeitConfirmModal(
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop interactive';
   backdrop.id = 'forfeit-confirm-modal';
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-labelledby', 'forfeit-title');
   backdrop.innerHTML = `
     <div class="card modal-card">
-      <h2 style="font-size:22px;">Forfeit match?</h2>
+      <h2 id="forfeit-title" style="font-size:22px;">Forfeit match?</h2>
       <p style="font-size:13.5px;color:var(--ink-muted);">Your opponent will be declared the winner.</p>
       <div class="modal-actions">
         <button class="btn btn-danger" id="confirm-forfeit">${ICONS.flag} Forfeit</button>
@@ -137,7 +148,12 @@ export function showForfeitConfirmModal(
   `;
   container.appendChild(backdrop);
   backdrop.querySelector('#confirm-forfeit')?.addEventListener('click', onConfirm);
-  backdrop.querySelector('#cancel-forfeit')?.addEventListener('click', onCancel);
+  const cancelBtn = backdrop.querySelector<HTMLButtonElement>('#cancel-forfeit');
+  cancelBtn?.addEventListener('click', onCancel);
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) onCancel();
+  });
+  queueMicrotask(() => cancelBtn?.focus());
   return () => backdrop.remove();
 }
 

@@ -4,11 +4,10 @@ import {
   PEG_TIP_Y,
   RING_COLORS,
   RING_COUNT,
-  ToySimulation,
   type DifficultyId,
   type PumpSide,
-  type SimulationSnapshot,
-} from '@waterful/shared';
+} from '@waterful/shared/core';
+import type { SimulationSnapshot, ToySimulation } from '@waterful/shared';
 import type { SoundEngine } from '../audio/SoundEngine.js';
 import type { StageRenderer } from '../render/StageRenderer.js';
 
@@ -19,8 +18,14 @@ export interface SoloCallbacks {
   onFinished: (elapsedMs: number, difficulty: DifficultyId) => void;
 }
 
+type SharedPhysicsModule = typeof import('@waterful/shared');
+
+let cachedPhysicsModule: SharedPhysicsModule | null = null;
+let loadingPhysicsPromise: Promise<SharedPhysicsModule> | null = null;
+
 /**
  * Runs a completely local fixed-60Hz Rapier 3D ToySimulation for Solo practice mode.
+ * Loads Rapier WASM lazily so the main menu and online multiplayer boot instantly!
  */
 export class SoloController {
   private sim: ToySimulation | null = null;
@@ -42,11 +47,31 @@ export class SoloController {
     this.cb = cb;
   }
 
-  start(difficulty: DifficultyId): void {
+  isPhysicsLoaded(): boolean {
+    return cachedPhysicsModule !== null;
+  }
+
+  async prepare(): Promise<SharedPhysicsModule> {
+    if (cachedPhysicsModule) return cachedPhysicsModule;
+    if (!loadingPhysicsPromise) {
+      loadingPhysicsPromise = import('@waterful/shared').then(async (mod) => {
+        await mod.initRapier();
+        cachedPhysicsModule = mod;
+        return mod;
+      }).catch((err) => {
+        loadingPhysicsPromise = null;
+        throw err;
+      });
+    }
+    return loadingPhysicsPromise;
+  }
+
+  async start(difficulty: DifficultyId): Promise<void> {
+    const mod = await this.prepare();
     this.dispose();
     this.stage.localToy.stopVictoryCelebration();
     this.difficulty = difficulty;
-    this.sim = new ToySimulation({
+    this.sim = new mod.ToySimulation({
       seed: Math.floor(Math.random() * 999999) + 1,
       difficulty,
       targetRings: RING_COUNT,

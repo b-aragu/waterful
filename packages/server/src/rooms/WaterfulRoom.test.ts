@@ -313,4 +313,76 @@ describe('WaterfulRoom Authoritative Multiplayer Integration', () => {
       if (roomB) await roomB.leave(true).catch(() => {});
     }
   }, 20000);
+
+  it('rejects duplicate playerId joining the same room in another tab (409)', async () => {
+    const clientA = new Client(wsUrl);
+    const clientTab2 = new Client(wsUrl);
+    let roomA: Room<any, MatchState> | null = null;
+    try {
+      roomA = await clientA.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: true, nickname: 'SoloTab', playerId: 'dup-player-123' },
+        MatchState
+      );
+      await waitFor(() => roomA?.state?.roomCode);
+      const code = roomA.state.roomCode;
+
+      await expect(
+        clientTab2.joinById(code, { nickname: 'SoloTab2', playerId: 'dup-player-123' })
+      ).rejects.toThrow();
+      expect(roomA.state.players.size).toBe(1);
+    } finally {
+      if (roomA) await roomA.leave(true).catch(() => {});
+    }
+  }, 15000);
+
+  it('quiet room lookup (?quiet=1) returns HTTP 200 with exists:false for missing codes', async () => {
+    const quietMissing = await fetch(`${baseUrl}/api/rooms/ZZZZZZ?quiet=1`);
+    expect(quietMissing.status).toBe(200);
+    const quietData = (await quietMissing.json()) as { exists: boolean; joinable: boolean };
+    expect(quietData.exists).toBe(false);
+    expect(quietData.joinable).toBe(false);
+
+    const quietBad = await fetch(`${baseUrl}/api/rooms/!@?quiet=1`);
+    expect(quietBad.status).toBe(200);
+    expect(((await quietBad.json()) as { exists: boolean }).exists).toBe(false);
+
+    const loudMissing = await fetch(`${baseUrl}/api/rooms/ZZZZZZ`);
+    expect(loudMissing.status).toBe(404);
+  });
+
+  it('handles simultaneous Ready clicks cleanly and disposes room when both leave', async () => {
+    const clientA = new Client(wsUrl);
+    const clientB = new Client(wsUrl);
+    let roomA: Room<any, MatchState> | null = null;
+    let roomB: Room<any, MatchState> | null = null;
+    try {
+      roomA = await clientA.create<any, MatchState>(
+        ROOM_NAME,
+        { isPrivate: true, nickname: 'SyncA', playerId: 'sync-a' },
+        MatchState
+      );
+      await waitFor(() => roomA?.state?.roomCode);
+      const code = roomA.state.roomCode;
+      roomB = await clientB.joinById<any, MatchState>(
+        code,
+        { nickname: 'SyncB', playerId: 'sync-b' },
+        MatchState
+      );
+      await waitFor(() => roomA!.state.phase === 'lobby' && roomB!.state.phase === 'lobby');
+
+      // Fire simultaneous Ready commands
+      roomA.send(MSG.READY, { ready: true });
+      roomB.send(MSG.READY, { ready: true });
+      await waitFor(() => roomA!.state.phase === 'countdown' && roomB!.state.phase === 'countdown');
+
+      await Promise.all([roomA.leave(true), roomB.leave(true)]);
+      roomA = null;
+      roomB = null;
+      await waitFor(() => !roomRegistry.get(code), 3000);
+    } finally {
+      if (roomA) await roomA.leave(true).catch(() => {});
+      if (roomB) await roomB.leave(true).catch(() => {});
+    }
+  }, 15000);
 });

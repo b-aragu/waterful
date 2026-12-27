@@ -195,11 +195,78 @@ input[type='text']:focus {
 }
 
 .card {
-  background: linear-gradient(160deg, rgba(11, 44, 68, 0.76) 0%, rgba(5, 24, 40, 0.80) 100%);
-  border: 1px solid var(--border);
+  background: linear-gradient(162deg, rgba(10, 40, 62, 0.62) 0%, rgba(5, 22, 36, 0.72) 100%);
+  border: 1px solid rgba(190, 238, 255, 0.22);
+  border-top-color: rgba(235, 250, 255, 0.36);
   border-radius: var(--radius-lg);
-  backdrop-filter: blur(14px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 20px 50px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 60px rgba(0, 12, 24, 0.44);
+  animation: fadeSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.boot-splash {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #e9f9ff;
+}
+
+.boot-ring {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 7px solid rgba(255, 255, 255, 0.20);
+  border-top-color: #ffd23f;
+  border-right-color: #38d9f5;
+  animation: spin 0.9s cubic-bezier(0.5, 0.2, 0.5, 0.8) infinite;
+}
+
+.boot-wordmark {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  opacity: 0.92;
+}
+
+.btn-spinner {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-top-color: transparent;
+  animation: spin 0.75s linear infinite;
+}
+
+.fallback-card {
+  max-width: 420px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.fallback-card p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-muted);
 }
 
 /* ============================================================================
@@ -243,30 +310,56 @@ input[type='text']:focus {
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(56, 217, 245, 0.16);
-  border: 1px solid rgba(56, 217, 245, 0.36);
-  color: #9ff1ff;
+  background: rgba(56, 217, 245, 0.14);
+  border: 1px solid rgba(56, 217, 245, 0.34);
+  color: #a8f3ff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.badge-live {
+  gap: 7px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 8px var(--mint);
+}
+
+.menu-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.menu-logo-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .menu-title {
-  font-size: clamp(42px, 6.2vw, 60px);
+  font-size: clamp(38px, 5.4vw, 54px);
   font-weight: 900;
-  line-height: 0.94;
-  letter-spacing: -0.02em;
-  background: linear-gradient(180deg, #ffffff 10%, #b8f1ff 68%, #63d8ff 100%);
+  line-height: 0.96;
+  letter-spacing: -0.025em;
+  background: linear-gradient(180deg, #ffffff 10%, #c4f3ff 70%, #6cdbff 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.44));
+  filter: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.38));
 }
 
 .menu-sub {
-  color: var(--ink-muted);
+  color: rgba(202, 236, 248, 0.88);
   font-size: 13.5px;
   line-height: 1.48;
-  margin-top: 6px;
+  margin-top: 2px;
 }
 
 .profile-row {
@@ -395,17 +488,17 @@ input[type='text']:focus {
   flex: 1;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: max(18px, var(--safe-t)) 16px max(18px, var(--safe-b));
+  justify-content: flex-start;
+  padding: max(18px, var(--safe-t)) clamp(18px, 5.5vw, 72px) max(18px, var(--safe-b));
   overflow-y: auto;
 }
 
 .panel-card {
-  width: min(500px, 100%);
-  padding: 24px;
+  width: min(445px, 100%);
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .panel-header {
@@ -497,11 +590,17 @@ input[type='text']:focus {
 
 .join-row input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   text-transform: uppercase;
   letter-spacing: 0.18em;
   text-align: center;
   font-size: 18px;
   font-weight: 900;
+}
+
+.join-row .btn {
+  flex-shrink: 0;
 }
 
 .error-banner {
@@ -1083,12 +1182,19 @@ input[type='text']:focus {
   position: fixed;
   inset: 0;
   background: rgba(3, 16, 26, 0.55);
-  backdrop-filter: blur(5px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
   z-index: 20;
+  animation: modalFade 0.16s ease-out;
+}
+
+@keyframes modalFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* Non-blocking Victory overlay — keeps the winning 3D toy & confetti 100% visible! */
@@ -1243,29 +1349,44 @@ input[type='range'] {
 }
 
 /* ============================================================================
-   RESPONSIVE: MOBILE PORTRAIT & COMPACT MOBILE LANDSCAPE
+   RESPONSIVE: ALL PORTRAIT (PHONES & TABLETS) + COMPACT LANDSCAPE
    ============================================================================ */
 
-@media (max-width: 720px) and (orientation: portrait) {
-  .menu-screen {
+@media (max-aspect-ratio: 115/100) {
+  .menu-screen,
+  .center-screen {
     justify-content: center;
     align-items: flex-end;
-    padding: 12px 12px max(14px, var(--safe-b));
+    padding: max(12px, var(--safe-t)) 14px max(14px, var(--safe-b));
   }
 
-  .menu-card {
-    padding: 16px 16px 14px;
-    gap: 10px;
+  .menu-card,
+  .panel-card {
+    padding: 18px 18px 15px;
+    gap: 11px;
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
+    max-height: 53dvh;
+    overflow-y: auto;
+  }
+
+  .menu-logo-lockup svg {
+    width: 34px;
+    height: 34px;
   }
 
   .menu-title {
-    font-size: 36px;
+    font-size: 34px;
   }
 
   .menu-sub {
     font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .menu-actions .btn-lg {
+    padding: 12px 20px;
+    font-size: 15px;
   }
 
   .hud-player-name {
@@ -1299,8 +1420,121 @@ input[type='range'] {
   }
 }
 
-/* Compact phone landscape (e.g. 844x390) — ergonomic split left/right corner thumb pads */
-@media (max-height: 500px) and (min-aspect-ratio: 115/100) {
+/* Short portrait phones (e.g. iPhone SE 375x667) — keep toy & buttons clearly visible */
+@media (max-aspect-ratio: 115/100) and (max-height: 740px) {
+  .menu-card,
+  .panel-card {
+    padding: 14px 15px 12px;
+    gap: 9px;
+    max-height: 52dvh;
+  }
+
+  .menu-logo-lockup svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .menu-title {
+    font-size: 28px;
+  }
+
+  .menu-sub {
+    display: none;
+  }
+
+  .profile-row {
+    padding: 6px 10px;
+    gap: 9px;
+  }
+
+  .profile-row svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .menu-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .menu-actions .btn-lg {
+    padding: 10px 10px;
+    font-size: 13.5px;
+  }
+
+  .menu-hint {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+}
+
+/* Compact phone landscape (e.g. 844x390) — zero vertical clipping & split thumb pads */
+@media (max-height: 540px) and (min-aspect-ratio: 115/100) {
+  .menu-screen,
+  .center-screen {
+    padding: 8px clamp(14px, 3vw, 28px);
+    align-items: center;
+  }
+
+  .menu-card,
+  .panel-card {
+    padding: 13px 16px 12px;
+    gap: 8px;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    width: min(410px, 50vw);
+  }
+
+  .menu-logo-lockup svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .menu-title {
+    font-size: 28px;
+  }
+
+  .menu-sub {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+
+  .profile-row {
+    padding: 6px 10px;
+  }
+
+  .profile-row svg {
+    width: 32px;
+    height: 32px;
+  }
+
+  .profile-row input {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .menu-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .menu-actions .btn-lg {
+    padding: 9px 10px;
+    font-size: 13px;
+  }
+
+  .menu-hint {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+
+  .best-badge {
+    padding: 3px 10px;
+    font-size: 11.5px;
+  }
+
   .game-hud {
     padding: 6px 12px 8px;
   }
@@ -1355,5 +1589,13 @@ input[type='range'] {
 @media (min-aspect-ratio: 115/100) {
   .pip-label {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

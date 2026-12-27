@@ -189,12 +189,26 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
   }
 
   override onJoin(client: Client, options: JoinRoomOptions = {}): void {
+    const incomingPlayerId = sanitizePlayerId(options.playerId);
+    if (incomingPlayerId) {
+      const duplicate = [...this.state.players.values()].find(
+        (existing) => existing.playerId === incomingPlayerId
+      );
+      if (duplicate) {
+        logEvent(this.roomId, 'duplicate_join_rejected', {
+          sessionId: client.sessionId,
+          slot: duplicate.slot,
+        });
+        throw new ServerError(409, 'You are already in this match in another tab.');
+      }
+    }
+
     const usedSlots = new Set([...this.state.players.values()].map((p) => p.slot));
     const slot: 0 | 1 = usedSlots.has(0) ? 1 : 0;
 
     const p = new PlayerState();
     p.sessionId = client.sessionId;
-    p.playerId = sanitizePlayerId(options.playerId) || client.sessionId;
+    p.playerId = incomingPlayerId || client.sessionId;
     p.nickname = sanitizeNickname(options.nickname, `Player ${slot + 1}`);
     p.avatarSeed = sanitizeAvatarSeed(options.avatarSeed ?? (slot === 0 ? 11 : 42));
     p.shellTheme = validShellTheme(options.shellTheme, slot === 0 ? 'coral' : 'cobalt');
@@ -567,6 +581,13 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
       sim.dispose();
     }
     this.simulations.clear();
+  }
+
+  override onUncaughtException(error: Error, methodName: string): void {
+    logEvent(this.roomId, 'room_exception', {
+      method: methodName,
+      message: error?.message ?? String(error),
+    });
   }
 
   override onDispose(): void {

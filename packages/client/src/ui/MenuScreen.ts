@@ -3,7 +3,7 @@ import {
   SHELL_THEMES,
   formatTime,
   type DifficultyId,
-} from '@waterful/shared';
+} from '@waterful/shared/core';
 import { effectiveNickname, type PlayerIdentity } from '../identity.js';
 import { renderAvatarSvg } from './Avatar.js';
 import { ICONS } from './Icons.js';
@@ -24,7 +24,8 @@ export function renderMenuScreen(
   difficulty: DifficultyId,
   muted: boolean,
   onSelectDifficulty: (d: DifficultyId) => void,
-  handlers: MenuScreenHandlers
+  handlers: MenuScreenHandlers,
+  soloLoading = false
 ): void {
   const bestMs = identity.bestTimes[difficulty];
   const bestText =
@@ -34,7 +35,7 @@ export function renderMenuScreen(
     <div class="menu-screen">
       <div class="card menu-card interactive">
         <div class="menu-brand-row">
-          <span class="badge-pill">${ICONS.sparkle} 3D Arcade • Live Online</span>
+          <span class="badge-pill badge-live"><span class="live-dot"></span>Live Online</span>
           <div class="menu-audio-actions">
             <button class="btn btn-ghost btn-sm btn-icon" id="btn-audio-settings" title="Audio settings" aria-label="Audio settings">
               ${ICONS.sliders}
@@ -45,13 +46,16 @@ export function renderMenuScreen(
           </div>
         </div>
 
-        <div>
-          <h1 class="menu-title">Waterful</h1>
-          <p class="menu-sub">Press the water pumps, float the glossy rings, and thread all 6 onto the pegs before your rival.</p>
+        <div class="menu-hero-copy">
+          <div class="menu-logo-lockup">
+            ${ICONS.logoMark}
+            <h1 class="menu-title">Waterful</h1>
+          </div>
+          <p class="menu-sub">The nostalgic handheld water ring toss — sculpted in 3D for crisp solo runs and real-time online battles.</p>
         </div>
 
         <div class="profile-row">
-          <div id="menu-avatar">${renderAvatarSvg(identity.avatarSeed, 44)}</div>
+          <div id="menu-avatar">${renderAvatarSvg(identity.avatarSeed, 40)}</div>
           <input
             type="text"
             id="input-nickname"
@@ -64,10 +68,10 @@ export function renderMenuScreen(
 
         <div class="menu-actions">
           <button class="btn btn-primary btn-lg" id="btn-online">
-            ${ICONS.globe} Online Multiplayer
+            ${ICONS.globe} Online Battle
           </button>
-          <button class="btn btn-secondary btn-lg" id="btn-solo">
-            ${ICONS.play} Play Solo
+          <button class="btn btn-secondary btn-lg" id="btn-solo" ${soloLoading ? 'disabled' : ''}>
+            ${soloLoading ? `<span class="btn-spinner"></span> Loading...` : `${ICONS.play} Play Solo`}
           </button>
         </div>
 

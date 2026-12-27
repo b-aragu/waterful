@@ -96,6 +96,7 @@ export async function createWaterfulServer(options?: {
   });
 
   app.get('/api/rooms/:code', (req, res) => {
+    const quiet = req.query.quiet === '1';
     const code = sanitizeRoomCode(req.params.code);
     if (!code) {
       const body: RoomLookupResponse = {
@@ -104,7 +105,7 @@ export async function createWaterfulServer(options?: {
         joinable: false,
         reason: 'Invalid room code format. Codes are 6 characters.',
       };
-      res.status(400).json(body);
+      res.status(quiet ? 200 : 400).json(body);
       return;
     }
 
@@ -116,7 +117,7 @@ export async function createWaterfulServer(options?: {
         joinable: false,
         reason: 'Room not found or expired.',
       };
-      res.status(404).json(body);
+      res.status(quiet ? 200 : 404).json(body);
       return;
     }
 

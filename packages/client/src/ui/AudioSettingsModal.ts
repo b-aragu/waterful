@@ -15,13 +15,16 @@ export function showAudioSettingsModal(container: HTMLElement, props: AudioModal
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop interactive';
   backdrop.id = 'audio-settings-modal';
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-labelledby', 'audio-modal-title');
 
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
   backdrop.innerHTML = `
     <div class="card modal-card audio-modal-card">
       <div class="panel-header" style="width:100%;">
-        <h2 style="font-size:21px;display:flex;align-items:center;gap:8px;">
+        <h2 id="audio-modal-title" style="font-size:21px;display:flex;align-items:center;gap:8px;">
           ${ICONS.sliders} Audio Settings
         </h2>
         <button class="btn btn-ghost btn-sm" id="audio-mute-toggle">
@@ -85,10 +88,12 @@ export function showAudioSettingsModal(container: HTMLElement, props: AudioModal
   bind('#range-sfx', '#val-sfx', 'sfxVolume');
   bind('#range-amb', '#val-amb', 'ambienceVolume');
 
-  backdrop.querySelector('#audio-done')?.addEventListener('click', props.onClose);
+  const doneBtn = backdrop.querySelector<HTMLButtonElement>('#audio-done');
+  doneBtn?.addEventListener('click', props.onClose);
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) props.onClose();
   });
+  queueMicrotask(() => doneBtn?.focus());
 
   return () => backdrop.remove();
 }

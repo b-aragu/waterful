@@ -37,9 +37,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -97,7 +105,12 @@
   <body>
     <main id="app">
       <canvas id="stage-canvas" aria-label="Waterful 3D Game Stage"></canvas>
-      <div id="ui-layer"></div>
+      <div id="ui-layer">
+        <div class="boot-splash" aria-live="polite" aria-label="Loading Waterful">
+          <div class="boot-ring"></div>
+          <div class="boot-wordmark">Waterful</div>
+        </div>
+      </div>
     </main>
     <footer class="sr-only">
       <p>

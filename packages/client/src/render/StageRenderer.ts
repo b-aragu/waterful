@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RingTransform } from '@waterful/shared';
+import type { RingTransform } from '@waterful/shared/core';
 import { AquaticWorld3D, type QualityTier } from './AquaticWorld3D.js';
 import { ToyScene3D } from './ToyScene3D.js';
 
@@ -319,7 +319,7 @@ export class StageRenderer {
    * pump buttons so players can press the physical domes directly on the canvas.
    */
   hitTestLocalPump(clientX: number, clientY: number): 0 | 1 | null {
-    if (this.mode === 'hero' || this.contextLost) return null;
+    if (this.contextLost) return null;
     const rect = this.canvas.getBoundingClientRect();
     const px = clientX - rect.left;
     const pyBottom = rect.height - (clientY - rect.top);

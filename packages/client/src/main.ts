@@ -1,15 +1,14 @@
 import './styles.css';
 import {
+  INITIAL_RING_POSES,
   PHYSICS_PRESETS,
   RING_COUNT,
-  ToySimulation,
   formatTime,
-  initRapier,
   sanitizeNickname,
   sanitizeRoomCode,
   type DifficultyId,
   type PumpSide,
-} from '@waterful/shared';
+} from '@waterful/shared/core';
 import { trackEvent } from './analytics.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { OnlineController, type OnlineViewSnapshot } from './game/OnlineController.js';
@@ -87,7 +86,11 @@ class WaterfulApp {
   private serverStatus: ServerHealthState = 'checking';
   private hubError = '';
   private hubBusy = false;
+  private hubBusyAction: 'create' | 'join' | 'quick' | null = null;
   private hubSearching = false;
+  private soloLoading = false;
+  private lastReadyClickAt = 0;
+  private lastRematchClickAt = 0;
   private prefillCode = '';
   private lobbyCopiedHint = '';
   private shareHint = '';
@@ -100,6 +103,7 @@ class WaterfulApp {
   private closeAudioModal: (() => void) | null = null;
   private noticeClearTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFrameMs = performance.now();
+  private lastGameRenderMs = 0;
   private lastHeroRenderMs = 0;
   private rafId = 0;
   private keyHeld: [boolean, boolean] = [false, false];
@@ -188,11 +192,17 @@ class WaterfulApp {
           this.hud.update({ targetRings: this.lastOnlineSnap?.targetRings ?? RING_COUNT, rttMs });
         }
       },
-      onLeaveFinal: () => {
+      onLeaveFinal: (code) => {
         if (this.screen === 'online_lobby' || this.screen === 'online_game') {
           this.clearModal();
+          this.resetAllPumpSources();
           this.hubSearching = false;
-          this.hubError = 'Disconnected from match room.';
+          this.hubBusy = false;
+          this.hubBusyAction = null;
+          this.hubError =
+            code === 1006 || code === 1012 || code === 1013
+              ? 'Connection lost or server restarted. Please try again.'
+              : 'Disconnected from match room.';
           this.goOnlineHub();
         }
       },
@@ -208,7 +218,7 @@ class WaterfulApp {
   }
 
   private seedHeroPreviewRings(): void {
-    const poses = ToySimulation.INITIAL_RING_POSES.map((p, i) => ({
+    const poses = INITIAL_RING_POSES.map((p, i) => ({
       x: i === 2 ? -1.15 : i === 3 ? 1.15 : p.x,
       y: i === 2 ? 1.18 : i === 3 ? 1.18 : p.y + 0.35 + Math.sin(i) * 0.45,
       z: p.z,
@@ -218,30 +228,31 @@ class WaterfulApp {
       qw: 0.96,
       placedPeg: i === 2 ? 0 : i === 3 ? 1 : -1,
     }));
-    this.stage.syncLocal(poses, 0.28, 0.15);
+    this.stage.syncLocal(poses, 0.22, 0.14);
   }
 
   async boot(): Promise<void> {
     const match = window.location.pathname.match(/^\/play\/([A-Za-z0-9]+)/i);
-    if (match) {
-      const code = sanitizeRoomCode(match[1]);
-      if (code) {
-        this.prefillCode = code;
-        this.goOnlineHub();
-        if (this.identity.nickname.trim().length > 0) {
-          void this.handleJoinCode(code);
-        }
+    this.setNoIndexMeta(Boolean(match));
+
+    // Attempt seamless active-match reconnection BEFORE falling into a fresh join flow
+    const savedCode = this.net.getSavedReconnectCode();
+    const urlCode = match ? sanitizeRoomCode(match[1]) : '';
+    if (savedCode && (!urlCode || urlCode === savedCode)) {
+      const room = await this.net.tryReconnectFromSession();
+      if (room) {
+        this.updateUrl(`/play/${room.roomId}`);
         return;
       }
     }
 
-    const savedCode = this.net.getSavedReconnectCode();
-    if (savedCode) {
-      const room = await this.net.tryReconnectFromSession();
-      if (room) {
-        window.history.replaceState({}, '', `/play/${room.roomId}`);
-        return;
+    if (urlCode) {
+      this.prefillCode = urlCode;
+      this.goOnlineHub();
+      if (this.identity.nickname.trim().length > 0) {
+        void this.handleJoinCode(urlCode);
       }
+      return;
     }
 
     this.goMenu();
@@ -347,7 +358,7 @@ class WaterfulApp {
         onPlaySolo: (d) => {
           this.sound.unlock();
           this.sound.playUiClick();
-          this.startSolo(d);
+          void this.startSolo(d);
         },
         onOpenOnline: () => {
           this.sound.unlock();
@@ -369,11 +380,27 @@ class WaterfulApp {
           this.renderMenu();
         },
         onOpenAudioSettings: () => this.openAudioSettings(),
-      }
+      },
+      this.soloLoading
     );
   }
 
-  private startSolo(difficulty: DifficultyId): void {
+  private async startSolo(difficulty: DifficultyId): Promise<void> {
+    if (this.soloLoading) return;
+    if (!this.solo.isPhysicsLoaded()) {
+      this.soloLoading = true;
+      if (this.screen === 'menu') this.renderMenu();
+      try {
+        await this.solo.prepare();
+      } catch {
+        this.soloLoading = false;
+        if (this.screen === 'menu') this.renderMenu();
+        this.showTransientNotice('Could not load physics engine. Please try again.', true);
+        return;
+      }
+      this.soloLoading = false;
+    }
+
     this.clearModal();
     this.closeAudioSettings();
     this.resetAllPumpSources();
@@ -412,6 +439,7 @@ class WaterfulApp {
       onOpenAudioSettings: () => this.openAudioSettings(),
       onPauseOrForfeit: () => {
         if (this.solo.getPhase() === 'paused' || this.solo.getPhase() === 'finished') return;
+        this.releaseAllPumps();
         this.solo.pause();
         this.clearModal();
         this.closeModal = showPauseModal(
@@ -422,7 +450,7 @@ class WaterfulApp {
           },
           () => {
             this.clearModal();
-            this.startSolo(this.soloDifficulty);
+            void this.startSolo(this.soloDifficulty);
           },
           () => {
             this.clearModal();
@@ -433,7 +461,7 @@ class WaterfulApp {
       onHome: () => this.goMenu(),
     });
 
-    this.solo.start(difficulty);
+    await this.solo.start(difficulty);
   }
 
   private goOnlineHub(): void {
@@ -480,6 +508,7 @@ class WaterfulApp {
       error: this.hubError,
       prefillCode: this.prefillCode,
       busy: this.hubBusy,
+      busyAction: this.hubBusyAction,
       onNicknameChange: (raw) => {
         this.identity.nickname = sanitizeNickname(raw, '');
         saveIdentity(this.identity);
@@ -508,9 +537,11 @@ class WaterfulApp {
   }
 
   private async handleCreatePrivate(): Promise<void> {
+    if (this.hubBusy) return;
     this.sound.unlock();
     this.hubError = '';
     this.hubBusy = true;
+    this.hubBusyAction = 'create';
     this.renderHub();
     try {
       this.online.reset();
@@ -522,11 +553,13 @@ class WaterfulApp {
       this.hubError = err instanceof Error ? err.message : 'Could not create match.';
     } finally {
       this.hubBusy = false;
+      this.hubBusyAction = null;
       if (this.screen === 'online_hub') this.renderHub();
     }
   }
 
   private async handleJoinCode(rawCode: string): Promise<void> {
+    if (this.hubBusy) return;
     this.sound.unlock();
     const code = sanitizeRoomCode(rawCode);
     this.prefillCode = rawCode.toUpperCase().slice(0, 6);
@@ -537,6 +570,7 @@ class WaterfulApp {
     }
     this.hubError = '';
     this.hubBusy = true;
+    this.hubBusyAction = 'join';
     this.renderHub();
     try {
       this.online.reset();
@@ -548,13 +582,17 @@ class WaterfulApp {
       this.hubError = err instanceof Error ? err.message : 'Could not join room.';
     } finally {
       this.hubBusy = false;
+      this.hubBusyAction = null;
       if (this.screen === 'online_hub') this.renderHub();
     }
   }
 
   private async handleQuickMatch(): Promise<void> {
+    if (this.hubBusy || this.hubSearching) return;
     this.sound.unlock();
     this.hubError = '';
+    this.hubBusy = true;
+    this.hubBusyAction = 'quick';
     this.hubSearching = true;
     this.renderHub();
     try {
@@ -568,6 +606,9 @@ class WaterfulApp {
       this.hubSearching = false;
       this.hubError = err instanceof Error ? err.message : 'Could not reach matchmaking server.';
       this.renderHub();
+    } finally {
+      this.hubBusy = false;
+      this.hubBusyAction = null;
     }
   }
 
@@ -691,6 +732,9 @@ class WaterfulApp {
       mySessionId: this.net.getSessionId(),
       copiedHint: this.lobbyCopiedHint,
       onToggleReady: () => {
+        const now = Date.now();
+        if (now - this.lastReadyClickAt < 300) return;
+        this.lastReadyClickAt = now;
         this.sound.unlock();
         this.net.setReady(!view.local?.ready);
       },
@@ -762,6 +806,9 @@ class WaterfulApp {
       shareHint: this.shareHint,
       primaryLabel: iRequested ? 'Waiting...' : 'Rematch',
       onPrimary: () => {
+        const now = Date.now();
+        if (now - this.lastRematchClickAt < 300) return;
+        this.lastRematchClickAt = now;
         trackEvent('rematch_requested');
         this.net.requestRematch();
       },
@@ -861,6 +908,14 @@ class WaterfulApp {
     this.effectivePump = [false, false];
   }
 
+  private releaseAllPumps(): void {
+    this.keyHeld = [false, false];
+    this.hudHeld = [false, false];
+    this.canvasPointers.clear();
+    this.syncPumpSource(0);
+    this.syncPumpSource(1);
+  }
+
   private syncPumpSource(side: PumpSide): void {
     const next = this.keyHeld[side] || this.hudHeld[side] || this.isCanvasSideHeld(side);
     if (next === this.effectivePump[side]) return;
@@ -889,6 +944,42 @@ class WaterfulApp {
 
     document.addEventListener('visibilitychange', () => {
       this.sound.setHidden(document.hidden);
+      if (document.hidden) {
+        this.releaseAllPumps();
+        if (this.screen === 'solo' && this.solo.getPhase() === 'playing') {
+          this.solo.pause();
+          this.clearModal();
+          this.closeModal = showPauseModal(
+            this.uiLayer,
+            () => {
+              this.clearModal();
+              this.solo.resume();
+            },
+            () => {
+              this.clearModal();
+              void this.startSolo(this.soloDifficulty);
+            },
+            () => {
+              this.clearModal();
+              this.goMenu();
+            }
+          );
+        }
+      }
+    });
+
+    window.addEventListener('popstate', () => {
+      const m = window.location.pathname.match(/^\/play\/([A-Za-z0-9]+)/i);
+      if (m) {
+        const code = sanitizeRoomCode(m[1]);
+        if (code && this.screen !== 'online_lobby' && this.screen !== 'online_game') {
+          this.prefillCode = code;
+          this.goOnlineHub();
+        }
+      } else if (this.screen !== 'menu') {
+        void this.net.leave();
+        this.goMenu();
+      }
     });
 
     window.addEventListener('pointerdown', () => this.sound.unlock(), { once: false });
@@ -935,21 +1026,23 @@ class WaterfulApp {
     });
 
     window.addEventListener('blur', () => {
-      this.keyHeld = [false, false];
-      this.hudHeld = [false, false];
-      this.canvasPointers.clear();
-      this.syncPumpSource(0);
-      this.syncPumpSource(1);
+      this.releaseAllPumps();
     });
 
-    // Direct 3D physical yellow dome raycasting on the game canvas (supports multitouch!)
+    // Direct 3D physical yellow dome raycasting on the game canvas (works in Solo, Online & playful Hero Menu!)
     const canvas = this.stage.canvas;
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.screen !== 'solo' && this.screen !== 'online_game') return;
       const side = this.stage.hitTestLocalPump(e.clientX, e.clientY);
       if (side === null) return;
       e.preventDefault();
       this.sound.unlock();
+      if (this.screen === 'menu' || this.screen === 'online_hub' || this.screen === 'online_lobby') {
+        this.stage.localToy.setPumpVisual(side, true);
+        this.sound.playPumpPress(side);
+        setTimeout(() => this.stage.localToy.setPumpVisual(side, false), 150);
+        return;
+      }
+      if (this.screen !== 'solo' && this.screen !== 'online_game') return;
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -1026,13 +1119,19 @@ class WaterfulApp {
     if (!document.hidden) {
       if (this.screen === 'solo') {
         this.solo.update(dt, ms);
-        this.stage.render(dt);
+        if (!this.stage.isSoftwareRenderer() || ms - this.lastGameRenderMs >= 90) {
+          this.lastGameRenderMs = ms;
+          this.stage.render(dt);
+        }
       } else if (this.screen === 'online_game') {
         this.online.update(dt, ms);
         if (this.lastOnlineSnap?.opponent && !this.lastOnlineSnap.opponent.connected) {
           this.refreshNoticeBanner();
         }
-        this.stage.render(dt);
+        if (!this.stage.isSoftwareRenderer() || ms - this.lastGameRenderMs >= 90) {
+          this.lastGameRenderMs = ms;
+          this.stage.render(dt);
+        }
       } else {
         const minGap = this.stage.isSoftwareRenderer() ? 220 : 0;
         if (ms - this.lastHeroRenderMs >= minGap) {
@@ -1054,11 +1153,26 @@ class WaterfulApp {
 }
 
 async function bootstrap(): Promise<void> {
-  await initRapier();
   const canvas = document.getElementById('stage-canvas') as HTMLCanvasElement;
   const uiLayer = document.getElementById('ui-layer') as HTMLElement;
-  const app = new WaterfulApp(canvas, uiLayer);
-  await app.boot();
+  try {
+    const app = new WaterfulApp(canvas, uiLayer);
+    await app.boot();
+  } catch (err) {
+    console.error('[Waterful] Initialization failed:', err);
+    uiLayer.innerHTML = `
+      <div class="center-screen" style="justify-content:center;">
+        <div class="card fallback-card interactive" role="alert">
+          <h1 style="font-size:26px;font-weight:900;">WebGL Required</h1>
+          <p>Waterful needs WebGL graphics to render the 3D water toy. Enable hardware acceleration or try a modern browser like Chrome, Safari, Edge, or Firefox.</p>
+          <div class="modal-actions">
+            <button class="btn btn-primary" onclick="location.reload()">Try Again</button>
+            <a class="btn btn-ghost" href="/how-to-play/" style="text-decoration:none;">How to Play</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 }
 
-void bootstrap();
+setTimeout(() => void bootstrap(), 0);

@@ -1,4 +1,4 @@
-import { RING_COLORS, formatTime, type PumpSide } from '@waterful/shared';
+import { RING_COLORS, formatTime, type PumpSide } from '@waterful/shared/core';
 import { renderAvatarSvg } from './Avatar.js';
 import { ICONS } from './Icons.js';
 

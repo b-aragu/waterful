@@ -6,7 +6,7 @@ import {
   type PumpSide,
   type RingPlacedEvent,
   type RingTransform,
-} from '@waterful/shared';
+} from '@waterful/shared/core';
 import type { SoundEngine } from '../audio/SoundEngine.js';
 import type { NetworkClient } from '../network/NetworkClient.js';
 import type { StageRenderer } from '../render/StageRenderer.js';

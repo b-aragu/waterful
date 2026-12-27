@@ -142,6 +142,27 @@ export const SHELL_THEMES: readonly ShellTheme[] = [
   { id: 'amber', name: 'Sunny Amber', color: '#ea861e', accent: '#fff066', trim: '#ffc15e' },
 ];
 
+export interface RingTransform {
+  x: number;
+  y: number;
+  z: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+  placedPeg: number; // -1 if free, 0 or 1 if settled on peg
+}
+
+// Deterministic symmetric starting ring poses resting near the lower tank
+export const INITIAL_RING_POSES: ReadonlyArray<{ x: number; y: number; z: number }> = [
+  { x: -2.25, y: 0.52, z: -0.04 },
+  { x: -1.95, y: 1.02, z: 0.05 },
+  { x: -0.45, y: 0.58, z: 0.04 },
+  { x: 0.45, y: 0.58, z: -0.04 },
+  { x: 1.95, y: 1.02, z: -0.05 },
+  { x: 2.25, y: 0.52, z: 0.04 },
+];
+
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
 export const MAX_NICKNAME_LENGTH = 18;

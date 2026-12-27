@@ -1,4 +1,4 @@
-import { DifficultyId, MAX_NICKNAME_LENGTH, sanitizeNickname } from '@waterful/shared';
+import { DifficultyId, MAX_NICKNAME_LENGTH, sanitizeNickname } from '@waterful/shared/core';
 
 export interface PlayerIdentity {
   playerId: string;

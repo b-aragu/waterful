@@ -1,4 +1,4 @@
-import { SHELL_THEMES } from '@waterful/shared';
+import { SHELL_THEMES } from '@waterful/shared/core';
 import { effectiveNickname, type PlayerIdentity } from '../identity.js';
 import type { OnlineViewSnapshot } from '../game/OnlineController.js';
 import type { ServerHealthState } from '../network/NetworkClient.js';
@@ -12,6 +12,7 @@ export interface OnlineHubProps {
   error: string;
   prefillCode: string;
   busy: boolean;
+  busyAction?: 'create' | 'join' | 'quick' | null;
   onNicknameChange: (name: string) => void;
   onCodeChange?: (code: string) => void;
   onCreatePrivate: () => void;
@@ -75,10 +76,10 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
           `
             : `
             <button class="btn btn-primary btn-lg" id="btn-quick-match" ${props.busy ? 'disabled' : ''}>
-              ${ICONS.bolt} Quick Match
+              ${props.busyAction === 'quick' ? `<span class="btn-spinner"></span> Matching...` : `${ICONS.bolt} Quick Match`}
             </button>
             <button class="btn btn-secondary btn-lg" id="btn-create-private" ${props.busy ? 'disabled' : ''}>
-              ${ICONS.lock} Create Private Match
+              ${props.busyAction === 'create' ? `<span class="btn-spinner"></span> Creating...` : `${ICONS.lock} Create Private Match`}
             </button>
           `
         }
@@ -96,7 +97,7 @@ export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): 
             aria-label="Room code"
           />
           <button type="submit" class="btn btn-success" id="btn-join-code" ${props.busy ? 'disabled' : ''}>
-            Join
+            ${props.busyAction === 'join' ? 'Joining...' : 'Join'}
           </button>
         </form>
 
