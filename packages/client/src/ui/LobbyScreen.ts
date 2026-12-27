@@ -1,11 +1,13 @@
+import { SHELL_THEMES } from '@waterful/shared';
 import { effectiveNickname, type PlayerIdentity } from '../identity.js';
 import type { OnlineViewSnapshot } from '../game/OnlineController.js';
+import type { ServerHealthState } from '../network/NetworkClient.js';
 import { renderAvatarSvg } from './Avatar.js';
 import { ICONS } from './Icons.js';
 
 export interface OnlineHubProps {
   identity: PlayerIdentity;
-  serverOnline: boolean | null;
+  serverStatus: ServerHealthState;
   searching: boolean;
   error: string;
   prefillCode: string;
@@ -21,13 +23,19 @@ export interface OnlineHubProps {
 
 export function renderOnlineHub(container: HTMLElement, props: OnlineHubProps): void {
   const statusLabel =
-    props.serverOnline === null
+    props.serverStatus === 'checking'
       ? 'Checking server...'
-      : props.serverOnline
+      : props.serverStatus === 'waking'
+      ? 'Waking server...'
+      : props.serverStatus === 'online'
       ? 'Server online'
       : 'Server unreachable';
   const dotClass =
-    props.serverOnline === null ? 'status-dot warn' : props.serverOnline ? 'status-dot' : 'status-dot offline';
+    props.serverStatus === 'online'
+      ? 'status-dot'
+      : props.serverStatus === 'offline'
+      ? 'status-dot offline'
+      : 'status-dot warn pulse';
 
   container.innerHTML = `
     <div class="center-screen">
@@ -126,8 +134,14 @@ export interface LobbyProps {
   onToggleReady: () => void;
   onCopyCode: () => void;
   onCopyLink: () => void;
+  onShareLink?: () => void;
   onLeave: () => void;
   copiedHint: string;
+}
+
+function shellInfo(themeId?: string): { name: string; color: string } {
+  const found = SHELL_THEMES.find((t) => t.id === themeId) ?? SHELL_THEMES[0];
+  return { name: found.name, color: found.color };
 }
 
 export function renderMatchLobby(container: HTMLElement, props: LobbyProps): void {
@@ -137,6 +151,9 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
   const inviteUrl = `${window.location.origin}/play/${snap.roomCode}`;
   const isWaiting = snap.phase === 'waiting' || !opp;
   const canReady = !isWaiting && Boolean(opp?.connected);
+  const myShell = shellInfo(me?.shellTheme);
+  const oppShell = opp ? shellInfo(opp.shellTheme === me?.shellTheme ? (me?.shellTheme === 'cobalt' ? 'coral' : 'cobalt') : opp.shellTheme) : null;
+  const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   container.innerHTML = `
     <div class="center-screen">
@@ -153,8 +170,9 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
               <div class="room-code-pill" id="lobby-room-code">${escapeHtml(snap.roomCode)}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-ghost btn-sm" id="btn-copy-code">${ICONS.copy} Copy Code</button>
-              <button class="btn btn-secondary btn-sm" id="btn-copy-link">${ICONS.share} Copy Link</button>
+              <button class="btn btn-ghost btn-sm" id="btn-copy-code">${ICONS.copy} Code</button>
+              <button class="btn btn-secondary btn-sm" id="btn-copy-link">${ICONS.copy} Copy Link</button>
+              ${canWebShare ? `<button class="btn btn-primary btn-sm" id="btn-share-link">${ICONS.share} Invite</button>` : ''}
             </div>
           </div>
           <div style="font-size:12px;color:var(--ink-muted);word-break:break-all;">
@@ -167,6 +185,7 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
           <div class="player-slot ${me?.ready ? 'ready' : ''}">
             ${renderAvatarSvg(me?.avatarSeed ?? 11, 52)}
             <div class="slot-name">${escapeHtml(me?.nickname ?? 'You')}</div>
+            <div class="slot-shell"><span class="slot-shell-dot" style="background:${myShell.color};"></span>${escapeHtml(myShell.name)}</div>
             <div class="slot-tag">You • Online</div>
             <span class="ready-pill ${me?.ready ? 'is-ready' : ''}">
               ${me?.ready ? `${ICONS.check} Ready` : 'Not Ready'}
@@ -179,6 +198,7 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
               <div class="player-slot joined ${opp.ready ? 'ready' : ''}">
                 ${renderAvatarSvg(opp.avatarSeed, 52)}
                 <div class="slot-name">${escapeHtml(opp.nickname)}</div>
+                <div class="slot-shell"><span class="slot-shell-dot" style="background:${oppShell?.color ?? '#1b7ec2'};"></span>${escapeHtml(oppShell?.name ?? 'Ocean Blue')}</div>
                 <div class="slot-tag">Opponent • ${opp.connected ? 'Online' : 'Reconnecting'}</div>
                 <span class="ready-pill ${opp.ready ? 'is-ready' : ''}">
                   ${opp.ready ? `${ICONS.check} Ready` : 'Not Ready'}
@@ -216,6 +236,7 @@ export function renderMatchLobby(container: HTMLElement, props: LobbyProps): voi
 
   container.querySelector('#btn-copy-code')?.addEventListener('click', props.onCopyCode);
   container.querySelector('#btn-copy-link')?.addEventListener('click', props.onCopyLink);
+  container.querySelector('#btn-share-link')?.addEventListener('click', () => props.onShareLink?.());
   container.querySelector('#btn-ready')?.addEventListener('click', props.onToggleReady);
   container.querySelector('#btn-leave-lobby')?.addEventListener('click', props.onLeave);
 }

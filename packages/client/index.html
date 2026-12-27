@@ -2,20 +2,37 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#082438" />
+    <title>Waterful — Free Online 3D Water Ring Toss Game</title>
+    <meta
+      name="description"
+      content="Play the classic vintage handheld Waterful Ring Toss in real 3D. Race solo or challenge a friend online via private room invite link — free in your browser, no install."
+    />
+    <link rel="canonical" href="https://waterful.pages.dev/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Waterful" />
+    <meta property="og:title" content="Waterful — Free Online 3D Water Ring Toss Game" />
+    <meta
+      property="og:description"
+      content="Press the water pumps, float glossy plastic rings onto pegs, and race friends online in real-time 3D multiplayer. Free in desktop and mobile browsers."
+    />
+    <meta property="og:url" content="https://waterful.pages.dev/" />
+    <meta property="og:image" content="https://waterful.pages.dev/og-waterful.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Coral and ocean-blue 3D Waterful handheld ring toss toys floating in a sunlit underwater cove" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Waterful — Free Online 3D Water Ring Toss Game" />
+    <meta
+      name="twitter:description"
+      content="Classic handheld Waterful Ring Toss rebuilt in 3D with real physics and online multiplayer room invites. Free, instant play."
+    />
+    <meta name="twitter:image" content="https://waterful.pages.dev/og-waterful.png" />
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e6423d'/%3E%3Crect x='10' y='10' width='44' height='34' rx='8' fill='%2323a4d3'/%3E%3Ccircle cx='32' cy='27' r='9' fill='none' stroke='%23ffd23f' stroke-width='5'/%3E%3Ccircle cx='21' cy='53' r='5' fill='%23ffd23f'/%3E%3Ccircle cx='43' cy='53' r='5' fill='%23ffd23f'/%3E%3C/svg%3E"
-    />
-    <title>Waterful — Online 3D Ring Toss Battle</title>
-    <meta
-      name="description"
-      content="Play the classic vintage handheld Waterful Ring Toss in real 3D with online multiplayer battles, private room invites, and realistic water physics."
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23d63f43'/%3E%3Crect x='10' y='10' width='44' height='34' rx='8' fill='%231d96c4'/%3E%3Ccircle cx='32' cy='27' r='9' fill='none' stroke='%23ffd23f' stroke-width='5'/%3E%3Ccircle cx='21' cy='53' r='5' fill='%23ffd23f'/%3E%3Ccircle cx='43' cy='53' r='5' fill='%23ffd23f'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,12 +40,78 @@
       href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap"
       rel="stylesheet"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Waterful",
+            "url": "https://waterful.pages.dev/",
+            "description": "Free online 3D water ring toss arcade game with solo practice and real-time online multiplayer."
+          },
+          {
+            "@type": "VideoGame",
+            "name": "Waterful",
+            "url": "https://waterful.pages.dev/",
+            "image": "https://waterful.pages.dev/og-waterful.png",
+            "description": "A free browser-based 3D remake of the classic handheld water ring toss toy. Players press left and right water pump buttons to launch glossy rings onto vertical pegs solo or head-to-head online.",
+            "genre": ["Arcade", "Casual", "Retro"],
+            "gamePlatform": ["Web browser", "Desktop browser", "Mobile browser"],
+            "applicationCategory": "Game",
+            "operatingSystem": "Any (modern WebGL browser)",
+            "playMode": ["SinglePlayer", "MultiPlayer"],
+            "numberOfPlayers": {
+              "@type": "QuantitativeValue",
+              "minValue": 1,
+              "maxValue": 2
+            },
+            "isAccessibleForFree": true,
+            "datePublished": "2026-12-27",
+            "dateModified": "2026-12-27",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD",
+              "availability": "https://schema.org/InStock"
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "name": "Waterful Online",
+            "url": "https://waterful.pages.dev/",
+            "applicationCategory": "GameApplication",
+            "operatingSystem": "All",
+            "browserRequirements": "Requires WebGL and JavaScript. WebSockets required for online multiplayer.",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
-    <div id="app">
+    <main id="app">
       <canvas id="stage-canvas" aria-label="Waterful 3D Game Stage"></canvas>
       <div id="ui-layer"></div>
-    </div>
+    </main>
+    <footer class="sr-only">
+      <p>
+        Waterful is a free online 3D water ring toss game built with Three.js, Rapier 3D physics, and Colyseus multiplayer.
+        <a href="/how-to-play/">Read how to play Waterful and FAQ</a>.
+      </p>
+    </footer>
+    <noscript>
+      <div style="padding:2rem;max-width:42rem;margin:2rem auto;font-family:system-ui,sans-serif;color:#f0faff;background:#072940;border-radius:16px;">
+        <h1>Waterful — Free Online 3D Water Ring Toss Game</h1>
+        <p>Waterful recreates the classic handheld water ring toss toy in real 3D with solo practice and two-player online battles via private room links.</p>
+        <p>JavaScript and WebGL are required to play the 3D game. You can still read the <a href="/how-to-play/" style="color:#52e5ff;">How to Play guide &amp; FAQ</a>.</p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

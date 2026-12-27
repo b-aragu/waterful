@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 export default defineConfig(({ mode }) => ({
@@ -10,6 +11,10 @@ export default defineConfig(({ mode }) => ({
     sourcemap: mode !== 'production',
     chunkSizeWarningLimit: 2500,
     rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        guide: resolve(import.meta.dirname, 'how-to-play/index.html'),
+      },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'vendor-three';

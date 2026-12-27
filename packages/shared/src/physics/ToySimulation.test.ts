@@ -170,4 +170,55 @@ describe('ToySimulation (Rapier 3D Compound Torus Physics)', () => {
       b.dispose();
     }
   });
+
+  it('stress test: 2,000 rapid-pumping steps stay finite, contained inside chamber, and mobile', () => {
+    const sim = new ToySimulation({ seed: 90210 });
+    try {
+      const startPositions = sim.getSnapshot().rings.map((r) => ({ x: r.x, y: r.y, z: r.z }));
+      let maxDisplacement = 0;
+
+      for (let step = 0; step < 2000; step++) {
+        // Alternate frantic bursts, simultaneous holds, and brief pauses
+        if (step % 45 === 0) {
+          sim.setPump(0, true);
+          sim.setPump(1, step % 90 === 0);
+        } else if (step % 45 === 18) {
+          sim.setPump(0, false);
+          sim.setPump(1, true);
+        } else if (step % 45 === 34) {
+          sim.setPump(0, false);
+          sim.setPump(1, false);
+        }
+        sim.step(FIXED_DT);
+
+        if (step % 100 === 99) {
+          const snap = sim.getSnapshot();
+          for (let i = 0; i < RING_COUNT; i++) {
+            const r = snap.rings[i];
+            expect(Number.isFinite(r.x)).toBe(true);
+            expect(Number.isFinite(r.y)).toBe(true);
+            expect(Number.isFinite(r.z)).toBe(true);
+            expect(Number.isFinite(r.qw)).toBe(true);
+            expect(r.x).toBeGreaterThanOrEqual(CHAMBER.MIN_X - 0.16);
+            expect(r.x).toBeLessThanOrEqual(CHAMBER.MAX_X + 0.16);
+            expect(r.y).toBeGreaterThanOrEqual(CHAMBER.MIN_Y - 0.16);
+            expect(r.y).toBeLessThanOrEqual(CHAMBER.MAX_Y + 0.16);
+            expect(r.z).toBeGreaterThanOrEqual(CHAMBER.MIN_Z - 0.16);
+            expect(r.z).toBeLessThanOrEqual(CHAMBER.MAX_Z + 0.16);
+            const d = Math.hypot(
+              r.x - startPositions[i].x,
+              r.y - startPositions[i].y,
+              r.z - startPositions[i].z
+            );
+            if (d > maxDisplacement) maxDisplacement = d;
+          }
+        }
+      }
+
+      // Confirm rings actively circulate and never freeze permanently in a corner
+      expect(maxDisplacement).toBeGreaterThan(1.0);
+    } finally {
+      sim.dispose();
+    }
+  });
 });

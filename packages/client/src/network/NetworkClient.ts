@@ -28,7 +28,10 @@ export interface NetworkCallbacks {
 const SESSION_KEY_TOKEN = 'waterful.reconnect.token';
 const SESSION_KEY_CODE = 'waterful.reconnect.code';
 
+export type ServerHealthState = 'checking' | 'waking' | 'online' | 'offline';
+
 let warnedMissingServerUrl = false;
+let lastWarmAt = 0;
 
 export function resolveServerHttpUrl(): string {
   const configured = import.meta.env.VITE_SERVER_URL?.trim();
@@ -83,15 +86,50 @@ export class NetworkClient {
     return this.lastKnownRtt;
   }
 
-  async checkServerHealth(): Promise<boolean> {
-    try {
+  warmServer(): void {
+    const now = Date.now();
+    if (now - lastWarmAt < 25_000) return;
+    lastWarmAt = now;
+    void fetch(`${resolveServerHttpUrl()}/health`, { method: 'GET', mode: 'cors' }).catch(() => {});
+  }
+
+  async checkServerHealth(onStatus?: (state: ServerHealthState) => void): Promise<boolean> {
+    onStatus?.('checking');
+    let wakingNotified = false;
+    const wakingTimer = setTimeout(() => {
+      wakingNotified = true;
+      onStatus?.('waking');
+    }, 3000);
+
+    const attempt = async (timeoutMs: number): Promise<boolean> => {
       const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch(`${resolveServerHttpUrl()}/health`, { signal: controller.signal });
-      clearTimeout(t);
-      return res.ok;
-    } catch {
-      return false;
+      const t = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${resolveServerHttpUrl()}/health`, { signal: controller.signal });
+        return res.ok;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(t);
+      }
+    };
+
+    try {
+      const ok1 = await attempt(22_000);
+      if (ok1) {
+        onStatus?.('online');
+        return true;
+      }
+      if (!wakingNotified) {
+        wakingNotified = true;
+        onStatus?.('waking');
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+      const ok2 = await attempt(22_000);
+      onStatus?.(ok2 ? 'online' : 'offline');
+      return ok2;
+    } finally {
+      clearTimeout(wakingTimer);
     }
   }
 

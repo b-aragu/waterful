@@ -11,6 +11,7 @@ import { ICONS } from './Icons.js';
 export interface MenuScreenHandlers {
   onPlaySolo: (difficulty: DifficultyId) => void;
   onOpenOnline: () => void;
+  onOnlineIntent?: () => void;
   onNicknameChange: (name: string) => void;
   onShellChange: (themeId: string) => void;
   onToggleMute: () => void;
@@ -99,6 +100,8 @@ export function renderMenuScreen(
         <p class="menu-hint">
           Tap or hold yellow pumps • Keys: <b>A / D</b> or <b>← / →</b><br/>
           Playing as <b id="menu-eff-name">${escapeHtml(effectiveNickname(identity))}</b>
+          <span class="menu-guide-sep">•</span>
+          <a href="/how-to-play/" class="menu-guide-link">How to Play &amp; FAQ</a>
         </p>
       </div>
     </div>
@@ -114,7 +117,10 @@ export function renderMenuScreen(
   container.querySelector('#btn-mute')?.addEventListener('click', handlers.onToggleMute);
   container.querySelector('#btn-audio-settings')?.addEventListener('click', handlers.onOpenAudioSettings);
   container.querySelector('#btn-solo')?.addEventListener('click', () => handlers.onPlaySolo(difficulty));
-  container.querySelector('#btn-online')?.addEventListener('click', handlers.onOpenOnline);
+  const onlineBtn = container.querySelector('#btn-online');
+  onlineBtn?.addEventListener('click', handlers.onOpenOnline);
+  onlineBtn?.addEventListener('pointerenter', () => handlers.onOnlineIntent?.());
+  onlineBtn?.addEventListener('focus', () => handlers.onOnlineIntent?.());
 
   container.querySelectorAll<HTMLButtonElement>('.diff-tab').forEach((btn) => {
     btn.addEventListener('click', () => {

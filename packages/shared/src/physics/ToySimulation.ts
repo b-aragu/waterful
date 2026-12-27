@@ -473,6 +473,33 @@ export class ToySimulation {
         continue;
       }
 
+      // Hard chamber containment guard — prevents any ring from tunneling out under high impulses
+      const minX = CHAMBER.MIN_X + R_TUBE;
+      const maxX = CHAMBER.MAX_X - R_TUBE;
+      const minY = CHAMBER.MIN_Y + R_TUBE;
+      const maxY = CHAMBER.MAX_Y - R_TUBE;
+      const minZ = -CHAMBER.DEPTH / 2 + R_TUBE;
+      const maxZ = CHAMBER.DEPTH / 2 - R_TUBE;
+      const tol = 0.15;
+      if (
+        pos.x < minX - tol ||
+        pos.x > maxX + tol ||
+        pos.y < minY - tol ||
+        pos.y > maxY + tol ||
+        pos.z < minZ - tol ||
+        pos.z > maxZ + tol
+      ) {
+        body.setTranslation(
+          {
+            x: Math.max(minX, Math.min(maxX, pos.x)),
+            y: Math.max(minY, Math.min(maxY, pos.y)),
+            z: Math.max(minZ, Math.min(maxZ, pos.z)),
+          },
+          true
+        );
+        body.setLinvel({ x: vel.x * 0.35, y: vel.y * 0.35, z: vel.z * 0.35 }, true);
+      }
+
       const spd = Math.hypot(vel.x, vel.y, vel.z);
       const deltaV = Math.max(0, entry.prevSpeed - spd);
       if (deltaV > peakDeltaSpeed) peakDeltaSpeed = deltaV;

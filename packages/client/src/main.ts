@@ -10,6 +10,7 @@ import {
   type DifficultyId,
   type PumpSide,
 } from '@waterful/shared';
+import { trackEvent } from './analytics.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { OnlineController, type OnlineViewSnapshot } from './game/OnlineController.js';
 import { SoloController } from './game/SoloController.js';
@@ -20,8 +21,8 @@ import {
   saveIdentity,
   type PlayerIdentity,
 } from './identity.js';
-import { NetworkClient, type ConnectionStatus } from './network/NetworkClient.js';
-import { StageRenderer } from './render/StageRenderer.js';
+import { NetworkClient, type ConnectionStatus, type ServerHealthState } from './network/NetworkClient.js';
+import { StageRenderer, type StagePerfStats } from './render/StageRenderer.js';
 import { showAudioSettingsModal } from './ui/AudioSettingsModal.js';
 import { GameHudView } from './ui/GameHud.js';
 import { renderMatchLobby, renderOnlineHub } from './ui/LobbyScreen.js';
@@ -33,6 +34,7 @@ type AppScreen = 'menu' | 'solo' | 'online_hub' | 'online_lobby' | 'online_game'
 interface DebugApi {
   screen: () => AppScreen;
   fps: () => number;
+  perfStats: () => StagePerfStats;
   qualityTier: () => string;
   audioSettings: () => { muted: boolean; masterVolume: number; sfxVolume: number; ambienceVolume: number };
   setCloseup: (enabled: boolean) => void;
@@ -82,7 +84,7 @@ class WaterfulApp {
 
   private screen: AppScreen = 'menu';
   private soloDifficulty: DifficultyId = 'classic';
-  private serverOnline: boolean | null = null;
+  private serverStatus: ServerHealthState = 'checking';
   private hubError = '';
   private hubBusy = false;
   private hubSearching = false;
@@ -101,6 +103,10 @@ class WaterfulApp {
   private lastHeroRenderMs = 0;
   private rafId = 0;
   private keyHeld: [boolean, boolean] = [false, false];
+  private hudHeld: [boolean, boolean] = [false, false];
+  private canvasPointers = new Map<number, PumpSide>();
+  private effectivePump: [boolean, boolean] = [false, false];
+  private lastFinishedRoomPhase = '';
 
   constructor(canvas: HTMLCanvasElement, uiLayer: HTMLElement) {
     this.uiLayer = uiLayer;
@@ -129,18 +135,20 @@ class WaterfulApp {
         });
       },
       onFinished: (elapsedMs, diff) => {
-        const isBest = recordBestTime(this.identity, diff, elapsedMs);
+        const roundedMs = Math.round(elapsedMs);
+        trackEvent('match_completed', { mode: 'solo', difficulty: diff, elapsedMs: roundedMs });
+        const isBest = recordBestTime(this.identity, diff, roundedMs);
         this.clearModal();
         this.closeModal = showResultsModal(this.uiLayer, {
           mode: 'solo',
           title: isBest ? 'New Best Time!' : 'All Rings Home!',
-          subtitle: `${PHYSICS_PRESETS[diff].label} Solo • Best: ${formatTime(this.identity.bestTimes[diff] ?? elapsedMs)}`,
+          subtitle: `${PHYSICS_PRESETS[diff].label} Solo • Best: ${formatTime(this.identity.bestTimes[diff] ?? roundedMs)}`,
           localName: effectiveNickname(this.identity),
           localPlaced: RING_COUNT,
-          localTimeMs: elapsedMs,
+          localTimeMs: roundedMs,
           targetRings: RING_COUNT,
           isWinner: true,
-          matchDurationMs: elapsedMs,
+          matchDurationMs: roundedMs,
           primaryLabel: 'Play Again',
           exitLabel: 'Menu',
           onPrimary: () => {
@@ -237,6 +245,21 @@ class WaterfulApp {
     }
 
     this.goMenu();
+    trackEvent('landing_view');
+  }
+
+  private setNoIndexMeta(noindex: boolean): void {
+    let el = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (noindex) {
+      if (!el) {
+        el = document.createElement('meta');
+        el.name = 'robots';
+        document.head.appendChild(el);
+      }
+      el.content = 'noindex, nofollow';
+    } else if (el) {
+      el.remove();
+    }
   }
 
   private openAudioSettings(): void {
@@ -291,6 +314,7 @@ class WaterfulApp {
     if (window.location.pathname !== path) {
       window.history.replaceState({}, '', path);
     }
+    this.setNoIndexMeta(path.startsWith('/play/'));
   }
 
   private goMenu(): void {
@@ -322,12 +346,15 @@ class WaterfulApp {
       {
         onPlaySolo: (d) => {
           this.sound.unlock();
+          this.sound.playUiClick();
           this.startSolo(d);
         },
         onOpenOnline: () => {
           this.sound.unlock();
+          this.sound.playUiClick();
           this.goOnlineHub();
         },
+        onOnlineIntent: () => this.net.warmServer(),
         onNicknameChange: (raw) => {
           this.identity.nickname = sanitizeNickname(raw, '');
           saveIdentity(this.identity);
@@ -349,11 +376,13 @@ class WaterfulApp {
   private startSolo(difficulty: DifficultyId): void {
     this.clearModal();
     this.closeAudioSettings();
+    this.resetAllPumpSources();
     this.soloDifficulty = difficulty;
     this.screen = 'solo';
     this.updateUrl('/');
     this.stage.setMode('solo');
     this.stage.setLocalShell(this.identity.shellTheme);
+    trackEvent('play_solo', { difficulty });
 
     this.hud.mount({
       mode: 'solo',
@@ -373,7 +402,8 @@ class WaterfulApp {
       countdownVal: 3,
       onPump: (side, on) => {
         this.sound.unlock();
-        this.solo.setPump(side, on);
+        this.hudHeld[side] = on;
+        this.syncPumpSource(side);
       },
       onToggleMute: () => {
         this.toggleMute();
@@ -409,25 +439,43 @@ class WaterfulApp {
   private goOnlineHub(): void {
     this.clearModal();
     this.closeAudioSettings();
+    this.resetAllPumpSources();
     this.solo.dispose();
     this.hud.unmount();
     this.screen = 'online_hub';
     this.stage.setMode('hero');
+    trackEvent('online_hub_open');
     this.renderHub();
-    void this.net.checkServerHealth().then((ok) => {
-      this.serverOnline = ok;
-      const badge = this.uiLayer.querySelector('#hub-server-status');
-      if (badge && this.screen === 'online_hub') {
-        const dotClass = ok ? 'status-dot' : 'status-dot offline';
-        badge.innerHTML = `<span class="${dotClass}"></span>${ok ? 'Server online' : 'Server unreachable'}`;
-      }
+    void this.net.checkServerHealth((status) => {
+      this.serverStatus = status;
+      this.updateHubStatusBadge();
     });
+  }
+
+  private updateHubStatusBadge(): void {
+    const badge = this.uiLayer.querySelector('#hub-server-status');
+    if (!badge || this.screen !== 'online_hub') return;
+    const label =
+      this.serverStatus === 'checking'
+        ? 'Checking server...'
+        : this.serverStatus === 'waking'
+        ? 'Waking server...'
+        : this.serverStatus === 'online'
+        ? 'Server online'
+        : 'Server unreachable';
+    const dotClass =
+      this.serverStatus === 'online'
+        ? 'status-dot'
+        : this.serverStatus === 'offline'
+        ? 'status-dot offline'
+        : 'status-dot warn pulse';
+    badge.innerHTML = `<span class="${dotClass}"></span>${label}`;
   }
 
   private renderHub(): void {
     renderOnlineHub(this.uiLayer, {
       identity: this.identity,
-      serverOnline: this.serverOnline,
+      serverStatus: this.serverStatus,
       searching: this.hubSearching,
       error: this.hubError,
       prefillCode: this.prefillCode,
@@ -467,6 +515,7 @@ class WaterfulApp {
     try {
       this.online.reset();
       const room = await this.net.createPrivateMatch(this.joinOptions());
+      trackEvent('room_created');
       this.updateUrl(`/play/${room.roomId}`);
       this.screen = 'online_lobby';
     } catch (err) {
@@ -492,6 +541,7 @@ class WaterfulApp {
     try {
       this.online.reset();
       const room = await this.net.joinByCode(code, this.joinOptions());
+      trackEvent('room_joined');
       this.updateUrl(`/play/${room.roomId}`);
       this.screen = 'online_lobby';
     } catch (err) {
@@ -510,6 +560,7 @@ class WaterfulApp {
     try {
       this.online.reset();
       const room = await this.net.quickMatch(this.joinOptions());
+      trackEvent('quick_match_join');
       this.updateUrl(`/play/${room.roomId}`);
       this.screen = 'online_lobby';
       this.hubSearching = false;
@@ -566,7 +617,8 @@ class WaterfulApp {
         countdownVal: view.phase === 'countdown' ? view.countdownValue : 0,
         onPump: (side, on) => {
           this.sound.unlock();
-          this.online.setPump(side, on);
+          this.hudHeld[side] = on;
+          this.syncPumpSource(side);
         },
         onToggleMute: () => {
           this.toggleMute();
@@ -620,9 +672,16 @@ class WaterfulApp {
     this.refreshNoticeBanner();
 
     if (view.phase === 'finished') {
+      if (this.lastFinishedRoomPhase !== 'finished') {
+        this.lastFinishedRoomPhase = 'finished';
+        trackEvent('match_completed', { mode: 'online', reason: view.winReason });
+      }
       this.renderOnlineResults(view);
-    } else if (!this.uiLayer.querySelector('#forfeit-confirm-modal')) {
-      this.clearModal();
+    } else {
+      this.lastFinishedRoomPhase = view.phase;
+      if (!this.uiLayer.querySelector('#forfeit-confirm-modal')) {
+        this.clearModal();
+      }
     }
   }
 
@@ -640,6 +699,16 @@ class WaterfulApp {
       },
       onCopyLink: () => {
         void this.copyText(`${window.location.origin}/play/${view.roomCode}`, 'Invite link copied!');
+      },
+      onShareLink: () => {
+        const url = `${window.location.origin}/play/${view.roomCode}`;
+        void navigator
+          .share?.({
+            title: 'Waterful — Play Me Online!',
+            text: `Join my Waterful 3D ring toss match! Code: ${view.roomCode}`,
+            url,
+          })
+          .catch(() => {});
       },
       onLeave: () => {
         void this.net.leave();
@@ -692,7 +761,10 @@ class WaterfulApp {
       rematchDisabled: !oppConnected || iRequested,
       shareHint: this.shareHint,
       primaryLabel: iRequested ? 'Waiting...' : 'Rematch',
-      onPrimary: () => this.net.requestRematch(),
+      onPrimary: () => {
+        trackEvent('rematch_requested');
+        this.net.requestRematch();
+      },
       onShare: () => {
         const text = `Waterful Online Match (${view.roomCode})\n${view.local?.nickname ?? 'Me'}: ${view.local?.placedCount ?? 0}/${view.targetRings} vs ${view.opponent?.nickname ?? 'Opponent'}: ${view.opponent?.placedCount ?? 0}/${view.targetRings}\nResult: ${title} in ${formatTime(view.elapsedMs)}`;
         void this.copyText(text, 'Result copied to clipboard!', true);
@@ -775,13 +847,29 @@ class WaterfulApp {
     saveIdentity(this.identity);
   }
 
-  private handlePumpInput(side: PumpSide, pressed: boolean): void {
+  private isCanvasSideHeld(side: PumpSide): boolean {
+    for (const s of this.canvasPointers.values()) {
+      if (s === side) return true;
+    }
+    return false;
+  }
+
+  private resetAllPumpSources(): void {
+    this.keyHeld = [false, false];
+    this.hudHeld = [false, false];
+    this.canvasPointers.clear();
+    this.effectivePump = [false, false];
+  }
+
+  private syncPumpSource(side: PumpSide): void {
+    const next = this.keyHeld[side] || this.hudHeld[side] || this.isCanvasSideHeld(side);
+    if (next === this.effectivePump[side]) return;
+    this.effectivePump[side] = next;
+    this.hud.setPumpActive(side, next);
     if (this.screen === 'solo') {
-      this.hud.setPumpActive(side, pressed);
-      this.solo.setPump(side, pressed);
+      this.solo.setPump(side, next);
     } else if (this.screen === 'online_game') {
-      this.hud.setPumpActive(side, pressed);
-      this.online.setPump(side, pressed);
+      this.online.setPump(side, next);
     }
   }
 
@@ -813,13 +901,29 @@ class WaterfulApp {
     };
 
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (this.closeAudioModal) {
+          this.closeAudioSettings();
+          if (this.screen === 'menu') this.renderMenu();
+          return;
+        }
+        if (this.uiLayer.querySelector('#forfeit-confirm-modal')) {
+          this.clearModal();
+          return;
+        }
+        if (this.uiLayer.querySelector('#pause-modal') && this.screen === 'solo') {
+          this.clearModal();
+          this.solo.resume();
+          return;
+        }
+      }
       if (document.activeElement?.tagName === 'INPUT') return;
       const side = mapKey(e);
       if (side === null || e.repeat) return;
       this.sound.unlock();
       if (!this.keyHeld[side]) {
         this.keyHeld[side] = true;
-        this.handlePumpInput(side, true);
+        this.syncPumpSource(side);
       }
     });
 
@@ -827,14 +931,43 @@ class WaterfulApp {
       const side = mapKey(e);
       if (side === null) return;
       this.keyHeld[side] = false;
-      this.handlePumpInput(side, false);
+      this.syncPumpSource(side);
     });
 
     window.addEventListener('blur', () => {
       this.keyHeld = [false, false];
-      this.handlePumpInput(0, false);
-      this.handlePumpInput(1, false);
+      this.hudHeld = [false, false];
+      this.canvasPointers.clear();
+      this.syncPumpSource(0);
+      this.syncPumpSource(1);
     });
+
+    // Direct 3D physical yellow dome raycasting on the game canvas (supports multitouch!)
+    const canvas = this.stage.canvas;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.screen !== 'solo' && this.screen !== 'online_game') return;
+      const side = this.stage.hitTestLocalPump(e.clientX, e.clientY);
+      if (side === null) return;
+      e.preventDefault();
+      this.sound.unlock();
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignored on synthetic pointer events
+      }
+      this.canvasPointers.set(e.pointerId, side);
+      this.syncPumpSource(side);
+    });
+
+    const releaseCanvasPointer = (e: PointerEvent) => {
+      const side = this.canvasPointers.get(e.pointerId);
+      if (side === undefined) return;
+      this.canvasPointers.delete(e.pointerId);
+      this.syncPumpSource(side);
+    };
+    canvas.addEventListener('pointerup', releaseCanvasPointer);
+    canvas.addEventListener('pointercancel', releaseCanvasPointer);
+    canvas.addEventListener('lostpointercapture', releaseCanvasPointer);
 
     window.addEventListener('contextmenu', (e) => {
       if ((e.target as HTMLElement)?.closest('.pump-btn')) e.preventDefault();
@@ -848,6 +981,7 @@ class WaterfulApp {
     window.__WATERFUL_DEBUG__ = {
       screen: () => this.screen,
       fps: () => this.stage.getFps(),
+      perfStats: () => this.stage.getPerfStats(),
       qualityTier: () => this.stage.getQualityTier(),
       audioSettings: () => this.sound.getSettings(),
       setCloseup: (enabled) => {

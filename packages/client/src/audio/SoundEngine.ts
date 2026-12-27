@@ -191,11 +191,40 @@ export class SoundEngine {
     }
   }
 
+  private connectPanned(node: AudioNode, pan: number, dest: AudioNode): void {
+    const ctx = this.ctx;
+    if (!ctx || Math.abs(pan) < 0.01 || typeof ctx.createStereoPanner !== 'function') {
+      node.connect(dest);
+      return;
+    }
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    node.connect(panner).connect(dest);
+  }
+
+  playUiClick(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.042);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+    osc.connect(g).connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.058);
+  }
+
   playPumpPress(side: 0 | 1): void {
     this.haptic(10);
     const ctx = this.ready();
     if (!ctx || !this.sfxGain) return;
     const now = ctx.currentTime;
+    const pan = side === 0 ? -0.36 : 0.36;
 
     // 1. Tactile rubber dome compression thump
     const click = ctx.createOscillator();
@@ -208,7 +237,8 @@ export class SoundEngine {
     clickGain.gain.setValueAtTime(0.001, now);
     clickGain.gain.linearRampToValueAtTime(0.22, now + 0.008);
     clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    click.connect(clickGain).connect(this.sfxGain);
+    click.connect(clickGain);
+    this.connectPanned(clickGain, pan, this.sfxGain);
     click.start(now);
     click.stop(now + 0.15);
 
@@ -226,11 +256,12 @@ export class SoundEngine {
       nGain.gain.setValueAtTime(0.001, now);
       nGain.gain.linearRampToValueAtTime(0.28, now + 0.025);
       nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
-      noise.connect(filter).connect(nGain).connect(this.sfxGain);
+      noise.connect(filter).connect(nGain);
+      this.connectPanned(nGain, pan, this.sfxGain);
       noise.start(now, Math.random() * 1.1, 0.32);
     }
 
-    // 3. Pair of crisp ascending bubble pops
+    // 3. Pair of crisp ascending stereo bubble pops
     [0.03, 0.085].forEach((offset, i) => {
       const pop = ctx.createOscillator();
       const popGain = ctx.createGain();
@@ -241,7 +272,8 @@ export class SoundEngine {
       popGain.gain.setValueAtTime(0.001, now + offset);
       popGain.gain.linearRampToValueAtTime(0.065 / (i + 1), now + offset + 0.01);
       popGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.09);
-      pop.connect(popGain).connect(this.sfxGain!);
+      pop.connect(popGain);
+      this.connectPanned(popGain, pan + (i === 0 ? -0.06 : 0.08), this.sfxGain!);
       pop.start(now + offset);
       pop.stop(now + offset + 0.10);
     });
@@ -272,19 +304,33 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx || !this.sfxGain) return;
     const now = ctx.currentTime;
-    const v = Math.min(1, Math.max(0.15, intensity)) * 0.075;
+    const v = Math.min(1, Math.max(0.15, intensity)) * 0.08;
 
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    const pitch = 860 + Math.random() * 520;
-    osc.frequency.setValueAtTime(pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(pitch * 0.68, now + 0.055);
-    g.gain.setValueAtTime(v, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    osc.connect(g).connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + 0.07);
+    // Warm dual-harmonic underwater hollow-plastic tap
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    lp.Q.value = 1.2;
+    lp.connect(this.sfxGain);
+
+    const fundamental = 680 + Math.random() * 340;
+    const overtone = 1420 + Math.random() * 560;
+
+    [
+      { freq: fundamental, amp: v, dur: 0.062 },
+      { freq: overtone, amp: v * 0.42, dur: 0.036 },
+    ].forEach(({ freq, amp, dur }) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + dur);
+      g.gain.setValueAtTime(amp, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.008);
+      osc.connect(g).connect(lp);
+      osc.start(now);
+      osc.stop(now + dur + 0.015);
+    });
   }
 
   playRingPlaced(placedCount: number, isOpponent = false): void {
@@ -309,6 +355,24 @@ export class SoundEngine {
       osc.start(now + i * 0.045);
       osc.stop(now + i * 0.045 + 0.44);
     });
+
+    // Subtle celebratory bubble trill for local ring landing
+    if (!isOpponent) {
+      [0.06, 0.12].forEach((offset, idx) => {
+        const b = ctx.createOscillator();
+        const bg = ctx.createGain();
+        b.type = 'sine';
+        const bf = 620 + idx * 240 + Math.random() * 90;
+        b.frequency.setValueAtTime(bf, now + offset);
+        b.frequency.exponentialRampToValueAtTime(bf * 1.85, now + offset + 0.075);
+        bg.gain.setValueAtTime(0.001, now + offset);
+        bg.gain.linearRampToValueAtTime(0.055, now + offset + 0.01);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.085);
+        b.connect(bg).connect(this.sfxGain!);
+        b.start(now + offset);
+        b.stop(now + offset + 0.095);
+      });
+    }
   }
 
   playCountdown(value: number): void {

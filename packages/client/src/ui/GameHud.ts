@@ -64,6 +64,8 @@ export class GameHudView {
   private onHome: () => void = () => {};
   private leftBtn: HTMLButtonElement | null = null;
   private rightBtn: HTMLButtonElement | null = null;
+  private lastLocalPlaced = -1;
+  private lastOppPlaced = -1;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -162,6 +164,8 @@ export class GameHudView {
 
     this.leftBtn = this.container.querySelector('#pump-left');
     this.rightBtn = this.container.querySelector('#pump-right');
+    this.lastLocalPlaced = props.local.placedCount;
+    this.lastOppPlaced = props.opponent?.placedCount ?? -1;
 
     this.bindPumpButton(this.leftBtn, 0);
     this.bindPumpButton(this.rightBtn, 1);
@@ -208,7 +212,15 @@ export class GameHudView {
       const scoreEl = this.container.querySelector('#hud-local-score');
       if (nameEl) nameEl.textContent = props.local.nickname;
       if (pipsEl) pipsEl.innerHTML = renderPips(props.local.placedCount, props.targetRings);
-      if (scoreEl) scoreEl.innerHTML = `${props.local.placedCount}<span>/${props.targetRings}</span>`;
+      if (scoreEl) {
+        scoreEl.innerHTML = `${props.local.placedCount}<span>/${props.targetRings}</span>`;
+        if (props.local.placedCount > this.lastLocalPlaced && this.lastLocalPlaced >= 0) {
+          scoreEl.classList.remove('score-pop');
+          void (scoreEl as HTMLElement).offsetWidth;
+          scoreEl.classList.add('score-pop');
+        }
+        this.lastLocalPlaced = props.local.placedCount;
+      }
     }
 
     if (props.opponent) {
@@ -218,7 +230,15 @@ export class GameHudView {
       const connEl = this.container.querySelector('#hud-opp-conn');
       if (nameEl) nameEl.textContent = props.opponent.nickname;
       if (pipsEl) pipsEl.innerHTML = renderPips(props.opponent.placedCount, props.targetRings);
-      if (scoreEl) scoreEl.innerHTML = `${props.opponent.placedCount}<span>/${props.targetRings}</span>`;
+      if (scoreEl) {
+        scoreEl.innerHTML = `${props.opponent.placedCount}<span>/${props.targetRings}</span>`;
+        if (props.opponent.placedCount > this.lastOppPlaced && this.lastOppPlaced >= 0) {
+          scoreEl.classList.remove('score-pop');
+          void (scoreEl as HTMLElement).offsetWidth;
+          scoreEl.classList.add('score-pop');
+        }
+        this.lastOppPlaced = props.opponent.placedCount;
+      }
       if (connEl) {
         connEl.classList.toggle('ok', props.opponent.connected);
         connEl.classList.toggle('off', !props.opponent.connected);

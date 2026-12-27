@@ -1,0 +1,15 @@
+# Waterful
+
+> Waterful is a free, browser-based 3D remake of the vintage handheld water ring toss toy. Play solo against the clock or race a friend in real-time online 2-player multiplayer via private room invite links — no download or registration required.
+
+## Primary Pages
+- [Play Waterful](https://waterful.pages.dev/): Interactive 3D arcade game (Solo & Online Multiplayer).
+- [How to Play & FAQ](https://waterful.pages.dev/how-to-play/): Complete guide, controls, multiplayer room invites, device compatibility, and FAQs.
+
+## Key Facts
+- Price: Free to play ($0), no mandatory accounts.
+- Modes: Solo (Chill, Classic, Pro physics) and Online 2-Player Multiplayer (Quick Match and Private Room invite links).
+- Technology: Three.js 3D WebGL rendering, Rapier 3D physics with 12-capsule hollow torus ring colliders, Colyseus authoritative WebSocket server, and procedural Web Audio API sound.
+- Platforms: Modern desktop and mobile WebGL browsers (Android Chrome, iOS Safari, desktop Chrome, Firefox, Edge).
+- Reconnection: 25-second grace window on brief connection drops.
+- Private room URLs (`/play/<code>`) are temporary match sessions and are excluded from search indexing.

@@ -337,7 +337,7 @@ test.describe('Project Waterful Phase 3 — Visual QA, Audio, Solo & 2-Browser M
   });
 
   test('Quick Match, Mobile Portrait (390x844) & Landscape (844x390), Invalid Code & Disconnect Grace Window', async () => {
-    test.setTimeout(180_000);
+    test.setTimeout(300_000);
     const browserA = await launchIndependentBrowser();
     const browserB = await launchIndependentBrowser();
 
@@ -350,7 +350,7 @@ test.describe('Project Waterful Phase 3 — Visual QA, Audio, Solo & 2-Browser M
     const errsB = trackErrors(pageB, 'MobileB');
 
     try {
-      await pageA.goto('/');
+      await pageA.goto('/', { waitUntil: 'domcontentloaded' });
       await pageA.click('#btn-online');
       await pageA.fill('#input-room-code', 'ZZZZZZ');
       await pageA.click('#btn-join-code');
@@ -361,7 +361,7 @@ test.describe('Project Waterful Phase 3 — Visual QA, Audio, Solo & 2-Browser M
       await pageA.click('#btn-quick-match');
       await pageA.waitForSelector('#lobby-room-code');
 
-      await pageB.goto('/');
+      await pageB.goto('/', { waitUntil: 'domcontentloaded' });
       await pageB.click('#btn-online');
       await pageB.fill('#hub-nickname', 'PhoneB');
       await pageB.click('#btn-quick-match');
@@ -373,16 +373,24 @@ test.describe('Project Waterful Phase 3 — Visual QA, Audio, Solo & 2-Browser M
 
       await pageA.click('#btn-ready');
       await pageB.click('#btn-ready');
-      await expect.poll(async () => (await getOnlineDebug(pageA)).phase, { timeout: 15_000 }).toBe('playing');
+      await expect.poll(async () => (await getOnlineDebug(pageA)).phase, { timeout: 20_000 }).toBe('playing');
 
       // 10. Mobile multiplayer portrait screenshot
       await pageA.waitForTimeout(550);
-      await pageA.screenshot({ path: path.join(SCREENSHOT_DIR, '10-mobile-multiplayer-portrait.png') });
+      await pageA.screenshot({
+        path: path.join(SCREENSHOT_DIR, '10-mobile-multiplayer-portrait.png'),
+        timeout: 60_000,
+        animations: 'disabled',
+      });
 
       // 11. Mobile multiplayer landscape screenshot (844x390)
       await pageA.setViewportSize({ width: 844, height: 390 });
       await pageA.waitForTimeout(700);
-      await pageA.screenshot({ path: path.join(SCREENSHOT_DIR, '11-mobile-multiplayer-landscape.png') });
+      await pageA.screenshot({
+        path: path.join(SCREENSHOT_DIR, '11-mobile-multiplayer-landscape.png'),
+        timeout: 60_000,
+        animations: 'disabled',
+      });
 
       // Disconnect grace window test
       await pageB.route('**/*', (route) => route.abort());

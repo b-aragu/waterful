@@ -1,0 +1,31 @@
+User-agent: *
+Allow: /
+Allow: /how-to-play/
+Disallow: /play/
+
+User-agent: Googlebot
+Allow: /
+Allow: /how-to-play/
+Disallow: /play/
+
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /how-to-play/
+Disallow: /play/
+
+User-agent: Claude-SearchBot
+Allow: /
+Allow: /how-to-play/
+Disallow: /play/
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /how-to-play/
+Disallow: /play/
+
+User-agent: Applebot
+Allow: /
+Allow: /how-to-play/
+Disallow: /play/
+
+Sitemap: https://waterful.pages.dev/sitemap.xml

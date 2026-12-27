@@ -13,7 +13,7 @@ import {
   type RoomLookupResponse,
 } from '@waterful/shared';
 import { roomRegistry } from './roomCodes.js';
-import { WaterfulRoom } from './rooms/WaterfulRoom.js';
+import { serverStats, WaterfulRoom } from './rooms/WaterfulRoom.js';
 
 export interface WaterfulServerHandle {
   app: express.Express;
@@ -69,7 +69,12 @@ export async function createWaterfulServer(options?: {
   };
 
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
   app.use(cors({ origin: origins, credentials: true }));
   app.use(express.json({ limit: '64kb' }));
 
@@ -81,6 +86,8 @@ export async function createWaterfulServer(options?: {
       uptimeSec: Math.round(process.uptime()),
       activeRooms: roomRegistry.size(),
       maxRooms,
+      totalMatchesStarted: serverStats.totalMatchesStarted,
+      totalMatchesCompleted: serverStats.totalMatchesCompleted,
       memoryRssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
       heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
       nodeVersion: process.version,

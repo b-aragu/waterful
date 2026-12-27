@@ -33,6 +33,11 @@ function getServerTargetRings(): number {
   return RING_COUNT;
 }
 
+export const serverStats = {
+  totalMatchesStarted: 0,
+  totalMatchesCompleted: 0,
+};
+
 function logEvent(roomId: string, event: string, extra?: Record<string, unknown>): void {
   const payload = {
     ts: new Date().toISOString(),
@@ -414,6 +419,7 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
     this.state.phase = 'playing';
     this.state.countdownValue = 0;
     this.state.matchStartMs = Date.now();
+    serverStats.totalMatchesStarted++;
     this.setMetadata({ roomCode: this.roomCode, isPrivate: this.state.isPrivate, phase: 'playing' });
     roomRegistry.update(this.roomCode, { phase: 'playing', playerCount: this.state.players.size });
 
@@ -487,6 +493,7 @@ export class WaterfulRoom extends Room<{ state: MatchState }> {
     this.state.phase = 'finished';
     this.state.winnerSessionId = winnerSessionId;
     this.state.winReason = reason;
+    serverStats.totalMatchesCompleted++;
 
     for (const player of this.state.players.values()) {
       player.pumpLeft = false;

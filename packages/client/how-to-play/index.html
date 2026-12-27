@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#082438" />
+    <title>How to Play Waterful — Rules, Controls, Multiplayer &amp; FAQ</title>
+    <meta
+      name="description"
+      content="Learn how to play Waterful online: controls for desktop and mobile, private room invite links, 3D ring-toss physics tips, device compatibility, and frequently asked questions."
+    />
+    <link rel="canonical" href="https://waterful.pages.dev/how-to-play/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Waterful" />
+    <meta property="og:title" content="How to Play Waterful — Rules, Controls &amp; FAQ" />
+    <meta
+      property="og:description"
+      content="Controls, multiplayer room invites, physics tips, and FAQs for Waterful — the free online 3D water ring toss game."
+    />
+    <meta property="og:url" content="https://waterful.pages.dev/how-to-play/" />
+    <meta property="og:image" content="https://waterful.pages.dev/og-waterful.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="How to Play Waterful — Rules, Controls &amp; FAQ" />
+    <meta
+      name="twitter:description"
+      content="Controls, online multiplayer invites, and FAQs for Waterful — free online 3D water ring toss."
+    />
+    <meta name="twitter:image" content="https://waterful.pages.dev/og-waterful.png" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23d63f43'/%3E%3Crect x='10' y='10' width='44' height='34' rx='8' fill='%231d96c4'/%3E%3Ccircle cx='32' cy='27' r='9' fill='none' stroke='%23ffd23f' stroke-width='5'/%3E%3Ccircle cx='21' cy='53' r='5' fill='%23ffd23f'/%3E%3Ccircle cx='43' cy='53' r='5' fill='%23ffd23f'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Waterful",
+                "item": "https://waterful.pages.dev/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "How to Play",
+                "item": "https://waterful.pages.dev/how-to-play/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is Waterful?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Waterful is a free, browser-based 3D remake of the vintage handheld water ring toss toy. Players press left and right water pumps to float six glossy rings through simulated currents and settle them around two vertical pegs, solo against the clock or head-to-head online."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do you play Waterful?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Tap or hold the left and right yellow pump buttons (or press A/D or Left/Right arrow keys on a keyboard) to fire upward water jets inside the sealed tank. Use short pulsed bursts to lift rings above the pegs and guide them flat down over the peg tips. Land all 6 rings to finish."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can two people play Waterful online?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Waterful supports real-time two-player online matches across separate devices over the internet. Each player controls their own independent 3D water toy while an authoritative multiplayer server synchronizes the countdown, physics, placement detection, and final winner."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I invite a friend to play?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Open Online Multiplayer and choose Create Private Match to generate a unique 6-character room code and shareable invitation link (waterful.pages.dev/play/CODE). Send the link or code to your friend; once both players tap Ready Up, the synchronized match countdown starts."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I play Waterful on my phone?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Waterful runs in modern mobile browsers including Android Chrome and iOS Safari in both portrait and landscape orientations. Controls support multitouch so you can pump left and right buttons simultaneously, and the layout adapts with thumb-friendly corner pads in landscape."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Waterful free to play?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Waterful is completely free to play with no paywalls, no mandatory account registration, and no hidden fees. Guest profiles and solo best times are stored locally in your browser."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Waterful require installation?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No installation or app store download is required. Open https://waterful.pages.dev in a modern WebGL-capable browser on desktop, tablet, or phone and start playing immediately."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <style>
+      :root {
+        --bg-top: #0a425d;
+        --bg-mid: #05253a;
+        --bg-bot: #02111d;
+        --ink: #f0faff;
+        --muted: #a6d8eb;
+        --card: rgba(7, 34, 54, 0.78);
+        --border: rgba(162, 232, 255, 0.24);
+        --gold: #ffd23f;
+        --aqua: #38d9f5;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html { color-scheme: dark; scroll-behavior: smooth; }
+      body {
+        min-height: 100vh;
+        font: 500 16px/1.62 'M PLUS Rounded 1c', system-ui, -apple-system, sans-serif;
+        color: var(--ink);
+        background: radial-gradient(circle at 50% 0%, #146a87 0%, var(--bg-mid) 46%, var(--bg-bot) 100%);
+        padding: 20px 16px 56px;
+      }
+      .wrap {
+        max-width: 820px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 18px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+      }
+      .brand {
+        font-size: 22px;
+        font-weight: 900;
+        color: #fff;
+        text-decoration: none;
+        letter-spacing: -0.02em;
+      }
+      .cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 20px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #ffe370 0%, #ffc114 100%);
+        color: #332100;
+        font-weight: 900;
+        text-decoration: none;
+        box-shadow: 0 4px 0 #b37800;
+      }
+      .cta:hover { filter: brightness(1.06); }
+      .cta:focus-visible, a:focus-visible { outline: 2.5px solid #7ceeff; outline-offset: 2px; }
+      section, article {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 26px 26px;
+      }
+      h1 {
+        font-size: clamp(28px, 5vw, 40px);
+        line-height: 1.12;
+        font-weight: 900;
+        margin-bottom: 12px;
+        background: linear-gradient(180deg, #ffffff 10%, #a5ecff 90%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      h2 {
+        font-size: 22px;
+        font-weight: 900;
+        margin-bottom: 12px;
+        color: #eafaff;
+      }
+      h3 {
+        font-size: 16.5px;
+        font-weight: 800;
+        margin-bottom: 4px;
+        color: #ffe270;
+      }
+      p { color: var(--muted); margin-bottom: 12px; }
+      p:last-child { margin-bottom: 0; }
+      .lead { color: #e2f7ff; font-size: 17px; }
+      .meta { font-size: 12.5px; color: rgba(166, 216, 235, 0.78); margin-top: 12px; }
+      ol, ul { padding-left: 22px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+      li strong { color: #fff; }
+      .table-wrap { overflow-x: auto; margin-top: 8px; }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14.5px;
+        min-width: 480px;
+      }
+      th, td {
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid rgba(162, 232, 255, 0.16);
+      }
+      th { color: #fff; font-weight: 800; background: rgba(255, 255, 255, 0.05); }
+      td { color: var(--muted); }
+      .faq-list { display: flex; flex-direction: column; gap: 16px; }
+      .faq-item {
+        padding-bottom: 14px;
+        border-bottom: 1px solid rgba(162, 232, 255, 0.14);
+      }
+      .faq-item:last-child { padding-bottom: 0; border-bottom: 0; }
+      footer {
+        text-align: center;
+        font-size: 13px;
+        color: rgba(166, 216, 235, 0.75);
+      }
+      footer a { color: #7ee8ff; text-decoration: none; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/">Waterful</a>
+        <a class="cta" href="/">Play Waterful Now &rarr;</a>
+      </header>
+
+      <main class="wrap">
+        <article>
+          <h1>How to Play Waterful Online</h1>
+          <p class="lead">
+            <strong>Waterful</strong> is a free, browser-based 3D remake of the vintage handheld water ring toss toy.
+            Press the left and right water pumps to fire pressurized jets, swirl six glossy plastic rings through
+            simulated water currents, and settle every ring flat onto the two vertical pegs — solo against the clock
+            or head-to-head online against a friend.
+          </p>
+          <p class="meta">Updated: <time datetime="2026-12-27">December 27, 2026</time> &bull; Free browser game &bull; No account or download required</p>
+        </article>
+
+        <section id="how-to-play">
+          <h2>How to Play (Solo &amp; Physics Tips)</h2>
+          <ol>
+            <li><strong>Launch the game:</strong> Open <a href="/" style="color:#7ee8ff;">waterful.pages.dev</a> and pick <strong>Play Solo</strong> (choose Chill, Classic, or Pro physics) or <strong>Online Multiplayer</strong>.</li>
+            <li><strong>Fire the water jets:</strong> Tap or hold the left and right yellow pump buttons on screen, click the 3D domes directly on the toy, or press <strong>A / D</strong> or <strong>&larr; / &rarr;</strong> on a keyboard.</li>
+            <li><strong>Use short pulsed bursts:</strong> Rapid, light taps send rings curling gently up the curved walls toward the center pegs instead of slamming them against the ceiling.</li>
+            <li><strong>Let rings settle flat:</strong> Every ring uses a real 12-capsule hollow torus collider around the rounded peg tips. A ring scores only when its hole physically surrounds a peg and settles stably.</li>
+            <li><strong>Finish all 6 rings:</strong> In Solo mode your fastest time per difficulty is saved automatically in your browser.</li>
+          </ol>
+        </section>
+
+        <section id="multiplayer">
+          <h2>How Online 2-Player Multiplayer Works</h2>
+          <ol>
+            <li>Select <strong>Online Multiplayer</strong> from the main menu and enter a nickname (guest play, no sign-up).</li>
+            <li>Choose <strong>Create Private Match</strong> to get a unique 6-character room code and shareable link like <code>waterful.pages.dev/play/ABC123</code>, or tap <strong>Quick Match</strong> to pair with another waiting player.</li>
+            <li>Your friend opens the link or types the code into <strong>Join</strong> from any separate phone, tablet, or computer.</li>
+            <li>Both players tap <strong>Ready Up</strong>. An authoritative game server starts a synchronized 3-2-1 countdown and runs two independent 60 Hz Rapier 3D physics simulations — your controls can never move your opponent's rings.</li>
+            <li>If a connection drops briefly, your seat is held for a <strong>25-second reconnection grace window</strong> so you can jump right back into the match.</li>
+          </ol>
+        </section>
+
+        <section id="compatibility">
+          <h2>Devices &amp; Controls</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Platform</th>
+                  <th>Orientation</th>
+                  <th>Controls</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Desktop (Chrome, Firefox, Edge, Safari)</td>
+                  <td>Landscape</td>
+                  <td><code>A / D</code>, <code>&larr; / &rarr;</code>, mouse click on pumps or 3D toy domes</td>
+                  <td>Side-by-side 1v1 view, <code>Esc</code> closes modals</td>
+                </tr>
+                <tr>
+                  <td>Android Chrome</td>
+                  <td>Portrait &amp; Landscape</td>
+                  <td>Multitouch pump domes &amp; direct 3D dome taps</td>
+                  <td>Split corner thumb pads in landscape</td>
+                </tr>
+                <tr>
+                  <td>iOS Safari</td>
+                  <td>Portrait &amp; Landscape</td>
+                  <td>Multitouch pump domes &amp; direct 3D dome taps</td>
+                  <td>Respects safe-area insets; tap once to enable sound</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="faq">
+          <h2>Frequently Asked Questions</h2>
+          <div class="faq-list">
+            <div class="faq-item">
+              <h3>What is Waterful?</h3>
+              <p>Waterful is a free, browser-based 3D remake of the vintage handheld water ring toss toy. Players press left and right water pumps to float six glossy rings through simulated currents and settle them around two vertical pegs, solo against the clock or head-to-head online.</p>
+            </div>
+            <div class="faq-item">
+              <h3>How do you play Waterful?</h3>
+              <p>Tap or hold the left and right yellow pump buttons (or press A/D or Left/Right arrow keys on a keyboard) to fire upward water jets inside the sealed tank. Use short pulsed bursts to lift rings above the pegs and guide them flat down over the peg tips. Land all 6 rings to finish.</p>
+            </div>
+            <div class="faq-item">
+              <h3>Can two people play Waterful online?</h3>
+              <p>Yes. Waterful supports real-time two-player online matches across separate devices over the internet. Each player controls their own independent 3D water toy while an authoritative multiplayer server synchronizes the countdown, physics, placement detection, and final winner.</p>
+            </div>
+            <div class="faq-item">
+              <h3>How do I invite a friend?</h3>
+              <p>Open Online Multiplayer and choose Create Private Match to generate a unique 6-character room code and shareable invitation link (<code>waterful.pages.dev/play/CODE</code>). Send the link or code to your friend; once both players tap Ready Up, the synchronized match countdown starts.</p>
+            </div>
+            <div class="faq-item">
+              <h3>Can I play on my phone?</h3>
+              <p>Yes. Waterful runs in modern mobile browsers including Android Chrome and iOS Safari in both portrait and landscape orientations. Controls support multitouch so you can pump left and right buttons simultaneously, and the layout adapts with thumb-friendly corner pads in landscape.</p>
+            </div>
+            <div class="faq-item">
+              <h3>Is Waterful free?</h3>
+              <p>Yes. Waterful is completely free to play with no paywalls, no mandatory account registration, and no hidden fees. Guest profiles and solo best times are stored locally in your browser.</p>
+            </div>
+            <div class="faq-item">
+              <h3>Does it require installation?</h3>
+              <p>No installation or app store download is required. Open <a href="/" style="color:#7ee8ff;">https://waterful.pages.dev</a> in a modern WebGL-capable browser on desktop, tablet, or phone and start playing immediately.</p>
+            </div>
+          </div>
+        </section>
+
+        <section style="text-align:center;">
+          <h2>Ready to Beat the Clock?</h2>
+          <p>Jump straight into the sunlit underwater arcade — no sign-up required.</p>
+          <p style="margin-top:14px;"><a class="cta" href="/">Play Waterful Free &rarr;</a></p>
+        </section>
+      </main>
+
+      <footer>
+        <p><a href="/">Play Waterful</a> &bull; Built with Three.js, Rapier 3D &amp; Colyseus &bull; Zero cookies, privacy-first</p>
+      </footer>
+    </div>
+  </body>
+</html>
